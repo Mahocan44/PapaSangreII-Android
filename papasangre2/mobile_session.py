@@ -112,7 +112,10 @@ class MobileSession:
         if audio_decoder is not None:
             def _decode_bridge(raw: bytes, path: str):
                 res = audio_decoder.decode(raw, path)
-                return (bytes(res.pcm), int(res.sampleRate), int(res.channels))
+                pcm = res.getPcm() if hasattr(res, 'getPcm') else res.pcm
+                rate = res.getSampleRate() if hasattr(res, 'getSampleRate') else res.sampleRate
+                ch = res.getChannels() if hasattr(res, 'getChannels') else res.channels
+                return (bytes(pcm), int(rate), int(ch))
 
             def _probe_bridge(raw: bytes, path: str) -> float:
                 return float(audio_decoder.probeDuration(raw, path))

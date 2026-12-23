@@ -18,9 +18,9 @@ import kotlin.math.min
 class AndroidAudioDecoder {
 
     data class DecodedAudio(
-        val pcm: ByteArray,
-        val sampleRate: Int,
-        val channels: Int,
+        @JvmField val pcm: ByteArray,
+        @JvmField val sampleRate: Int,
+        @JvmField val channels: Int,
     )
 
     private class ByteArrayMediaDataSource(private val data: ByteArray) : MediaDataSource() {
