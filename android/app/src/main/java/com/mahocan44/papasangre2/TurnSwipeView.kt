@@ -7,11 +7,11 @@ import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
 import kotlin.math.PI
+import kotlin.math.abs
 
 /**
- * Wide swipe-to-turn touch strip matching Papa Sangre II's original touch-turning feel.
- * Dragging right turns clockwise (negative radians in engine convention);
- * dragging left turns counter-clockwise (positive radians).
+ * Wide swipe-to-turn touch strip with live compass heading, haptic 30-degree detents,
+ * and tap-for-heading accessibility support.
  */
 class TurnSwipeView @JvmOverloads constructor(
     context: Context,
@@ -20,8 +20,17 @@ class TurnSwipeView @JvmOverloads constructor(
 ) : View(context, attrs, defStyleAttr) {
 
     var onTurnRadians: ((Double) -> Unit)? = null
+    var onDetentTick: (() -> Unit)? = null
+    var onTapWithoutDrag: (() -> Unit)? = null
     var swipeEnabled: Boolean = true
+
     var labelText: String = ""
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    var headingText: String = ""
         set(value) {
             field = value
             invalidate()
@@ -29,24 +38,40 @@ class TurnSwipeView @JvmOverloads constructor(
 
     private var activePointerId = MotionEvent.INVALID_POINTER_ID
     private var lastX = 0f
+    private var totalDragPx = 0f
     private var visualPhase = 0f
+    private var detentAccumRad = 0.0
 
     private val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0x55E53935
         strokeWidth = 3f
     }
-    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFFE8E4E0.toInt()
+    private val headingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFFFFE082.toInt()
         textAlign = Paint.Align.CENTER
-        textSize = 38f
+        textSize = 36f
+        isFakeBoldText = true
+    }
+    private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFFD7D2CC.toInt()
+        textAlign = Paint.Align.CENTER
+        textSize = 28f
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (!swipeEnabled) return false
+        if (!swipeEnabled) {
+            if (event.actionMasked == MotionEvent.ACTION_UP) {
+                onTapWithoutDrag?.invoke()
+                performClick()
+            }
+            return true
+        }
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 activePointerId = event.getPointerId(0)
                 lastX = event.x
+                totalDragPx = 0f
+                detentAccumRad = 0.0
                 parent?.requestDisallowInterceptTouchEvent(true)
                 isPressed = true
                 return true
@@ -57,11 +82,17 @@ class TurnSwipeView @JvmOverloads constructor(
                     val x = event.getX(idx)
                     val dx = x - lastX
                     lastX = x
+                    totalDragPx += abs(dx)
                     val w = width.coerceAtLeast(1).toFloat()
-                    // Full width drag = ~220 degrees (comfortable one-thumb turn)
-                    val deltaRad = -(dx / w) * (1.22 * PI)
+                    // Full width drag = ~240 degrees (comfortable 360-degree turning)
+                    val deltaRad = -(dx / w) * (1.33 * PI)
                     if (deltaRad != 0.0) {
-                        visualPhase = (visualPhase + dx) % 48f
+                        visualPhase = (visualPhase + dx) % 44f
+                        detentAccumRad += abs(deltaRad)
+                        if (detentAccumRad >= Math.toRadians(30.0)) {
+                            detentAccumRad %= Math.toRadians(30.0)
+                            onDetentTick?.invoke()
+                        }
                         onTurnRadians?.invoke(deltaRad)
                         invalidate()
                     }
@@ -71,7 +102,12 @@ class TurnSwipeView @JvmOverloads constructor(
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 activePointerId = MotionEvent.INVALID_POINTER_ID
                 isPressed = false
-                performClick()
+                if (event.actionMasked == MotionEvent.ACTION_UP) {
+                    if (totalDragPx < 14f) {
+                        onTapWithoutDrag?.invoke()
+                    }
+                    performClick()
+                }
                 return true
             }
         }
@@ -86,19 +122,23 @@ class TurnSwipeView @JvmOverloads constructor(
         super.onDraw(canvas)
         val w = width.toFloat()
         val h = height.toFloat()
-        val step = 48f
+        val step = 44f
         var x = visualPhase
         while (x < w) {
-            if (x > 12f && x < w - 12f) {
-                canvas.drawLine(x, h * 0.22f, x, h * 0.34f, tickPaint)
-                canvas.drawLine(x, h * 0.66f, x, h * 0.78f, tickPaint)
+            if (x > 10f && x < w - 10f) {
+                canvas.drawLine(x, h * 0.14f, x, h * 0.26f, tickPaint)
+                canvas.drawLine(x, h * 0.74f, x, h * 0.86f, tickPaint)
             }
             x += step
         }
+        if (headingText.isNotEmpty()) {
+            headingPaint.textSize = (h * 0.21f).coerceIn(24f, 40f)
+            canvas.drawText(headingText, w / 2f, h * 0.46f, headingPaint)
+        }
         if (labelText.isNotEmpty()) {
-            textPaint.textSize = (h * 0.19f).coerceIn(26f, 44f)
-            val baseline = h / 2f - (textPaint.descent() + textPaint.ascent()) / 2f
-            canvas.drawText(labelText, w / 2f, baseline, textPaint)
+            labelPaint.textSize = (h * 0.15f).coerceIn(20f, 32f)
+            val y = if (headingText.isNotEmpty()) h * 0.67f else h * 0.55f
+            canvas.drawText(labelText, w / 2f, y, labelPaint)
         }
     }
 }

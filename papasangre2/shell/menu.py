@@ -148,10 +148,14 @@ def main_menu(progress=None, first_level: str = 'ps2_Intro', titles=None,
     items = [
         MenuItem(resume, 'continue', last if started else first_level),
         MenuItem(i18n.t('select_level', lang=lang), 'levels'),
+    ]
+    if mobile:
+        items.append(MenuItem(i18n.t('how_to_play', lang=lang), 'guide'))
+    items.extend([
         MenuItem(i18n.t('settings', lang=lang), 'settings'),
         MenuItem(i18n.t('achievements', lang=lang), 'achievements'),
         MenuItem(i18n.t('about', lang=lang), 'about'),
-    ]
+    ])
     if not mobile:
         items.append(MenuItem(i18n.t('check_updates', lang=lang), 'updates'))
     items.append(MenuItem(i18n.t('quit', lang=lang), 'quit'))
@@ -358,13 +362,27 @@ def pause_menu(objective: str = '', mobile: bool | None = None,
         mobile = host.ANDROID
     cont = i18n.t('continue_game', lang=lang)
     quit_label = i18n.t('quit_app' if mobile else 'quit_to_os', lang=lang)
-    return Menu(i18n.t('pause_title', lang=lang), [
+    items = [
         MenuItem(cont, 'resume'),
         MenuItem(i18n.t('restart_level', lang=lang), 'restart'),
+    ]
+    if mobile:
+        items.append(MenuItem(i18n.t('how_to_play', lang=lang), 'guide'))
+    items.extend([
         MenuItem(i18n.t('settings', lang=lang), 'settings'),
         MenuItem(i18n.t('quit_game', lang=lang), 'main'),
         MenuItem(quit_label, 'quit'),
-    ], intro=objective, cancel=MenuItem(cont, 'resume'))  # Escape = resumeGame:
+    ])
+    return Menu(i18n.t('pause_title', lang=lang), items,
+                intro=objective, cancel=MenuItem(cont, 'resume'))  # Escape = resumeGame:
+
+
+def guide_menu(lang: str | None = None) -> Menu:
+    """Interactive spoken How-to-Play guide for mobile players."""
+    items = [MenuItem(row, 'info', sound=None) for row in i18n.guide_rows(lang=lang)]
+    items.append(MenuItem(i18n.t('back', lang=lang), 'back'))
+    return Menu(i18n.t('how_to_play', lang=lang), items,
+                cancel=MenuItem(i18n.t('back', lang=lang), 'back'))
 
 
 def level_complete_menu(next_level: str | None, success_text: str = '',

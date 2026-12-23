@@ -32,6 +32,7 @@ import com.chaquo.python.android.AndroidPlatform
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import kotlin.math.abs
 import kotlin.math.sqrt
 
 class MainActivity : AppCompatActivity(), SensorEventListener {
@@ -50,9 +51,11 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private lateinit var playLevelTitle: TextView
     private lateinit var btnPause: Button
     private lateinit var btnSkip: Button
+    private lateinit var btnStatusHint: Button
     private lateinit var btnShake: Button
     private lateinit var btnPosture: Button
     private lateinit var btnUnplug: Button
+    private lateinit var btnJump: Button
     private lateinit var btnLeftHand: Button
     private lateinit var btnClap: Button
     private lateinit var btnRightHand: Button
@@ -60,7 +63,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private lateinit var turnSwipeView: TurnSwipeView
     private lateinit var btnTurnRight: Button
     private lateinit var btnLeftFoot: Button
-    private lateinit var btnJump: Button
+    private lateinit var btnAutoWalk: Button
     private lateinit var btnRightFoot: Button
 
     private var speechBridge: AndroidSpeechBridge? = null
@@ -70,13 +73,17 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private lateinit var sensorManager: SensorManager
     private var gyroSensor: Sensor? = null
     private var accelSensor: Sensor? = null
+    private var gravitySensor: Sensor? = null
     private var lastGyroTsNs: Long = 0L
     private var lastShakeMs: Long = 0L
+    private val gravity = floatArrayOf(0f, 9.81f, 0f)
 
     private var currentMode: String = "loading"
     private var currentLanguage: String = "tr"
     private var currentTurnMode: String = "swipe"
     private var hapticsEnabled: Boolean = true
+    private var canRotateNow: Boolean = false
+    private var lastHeadingBucket: Int = -1
     private var headsetPreviouslyPlugged: Boolean = false
 
     private val headsetReceiver = object : BroadcastReceiver() {
@@ -156,6 +163,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         sensorManager = getSystemService(Context.SENSOR_SERVICE) as SensorManager
         gyroSensor = sensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
         accelSensor = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        gravitySensor = sensorManager.getDefaultSensor(Sensor.TYPE_GRAVITY)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -194,9 +202,11 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         playLevelTitle = findViewById(R.id.playLevelTitle)
         btnPause = findViewById(R.id.btnPause)
         btnSkip = findViewById(R.id.btnSkip)
+        btnStatusHint = findViewById(R.id.btnStatusHint)
         btnShake = findViewById(R.id.btnShake)
         btnPosture = findViewById(R.id.btnPosture)
         btnUnplug = findViewById(R.id.btnUnplug)
+        btnJump = findViewById(R.id.btnJump)
         btnLeftHand = findViewById(R.id.btnLeftHand)
         btnClap = findViewById(R.id.btnClap)
         btnRightHand = findViewById(R.id.btnRightHand)
@@ -204,7 +214,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         turnSwipeView = findViewById(R.id.turnSwipeView)
         btnTurnRight = findViewById(R.id.btnTurnRight)
         btnLeftFoot = findViewById(R.id.btnLeftFoot)
-        btnJump = findViewById(R.id.btnJump)
+        btnAutoWalk = findViewById(R.id.btnAutoWalk)
         btnRightFoot = findViewById(R.id.btnRightFoot)
     }
 
@@ -225,6 +235,10 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         btnSkip.setOnClickListener {
             vibrate(20L, 110)
             session?.callAttr("trigger_skip")
+        }
+        btnStatusHint.setOnClickListener {
+            vibrate(15L, 80)
+            session?.callAttr("speak_status_hint")
         }
         btnShake.setOnClickListener {
             vibrate(35L, 170)
@@ -255,14 +269,58 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         bindActionTouch(btnLeftHand, "hand_left", 20L, 130)
         bindActionTouch(btnRightHand, "hand_right", 20L, 130)
 
-        // Hold-to-turn buttons
+        // Smart Walk Forward: hold for continuous steady L->R->L->R steps, or tap for 1 clean step
+        bindAutoWalkTouch(btnAutoWalk)
+
+        // Hold-to-turn buttons (plus quick tap / TalkBack double-tap = 30-degree turn!)
         bindTurnHold(btnTurnLeft, "left")
         bindTurnHold(btnTurnRight, "right")
 
-        // Swipe-to-turn middle pad
+        // Swipe-to-turn middle pad with 30-degree haptic detents and tap-to-hear status
         turnSwipeView.onTurnRadians = { rad ->
             if (currentMode == "playing" && (currentTurnMode == "swipe" || currentTurnMode == "both")) {
                 session?.callAttr("add_turn_radians", rad)
+            }
+        }
+        turnSwipeView.onDetentTick = {
+            if (canRotateNow) {
+                vibrate(12L, 65)
+            }
+        }
+        turnSwipeView.onTapWithoutDrag = {
+            vibrate(14L, 75)
+            session?.callAttr("speak_status_hint")
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun bindAutoWalkTouch(button: Button) {
+        var handledByTouch = false
+        button.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    handledByTouch = true
+                    v.isPressed = true
+                    vibrate(22L, 125)
+                    session?.callAttr("set_auto_walk_hold", true)
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    v.isPressed = false
+                    session?.callAttr("set_auto_walk_hold", false)
+                    if (event.actionMasked == MotionEvent.ACTION_UP) {
+                        v.performClick()
+                    }
+                    handledByTouch = false
+                    true
+                }
+                else -> false
+            }
+        }
+        button.setOnClickListener {
+            if (!handledByTouch) {
+                vibrate(22L, 125)
+                session?.callAttr("step_auto_foot")
             }
         }
     }
@@ -304,10 +362,12 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     @SuppressLint("ClickableViewAccessibility")
     private fun bindTurnHold(button: Button, direction: String) {
         var handledByTouch = false
+        var downMs = 0L
         button.setOnTouchListener { v, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     handledByTouch = true
+                    downMs = System.currentTimeMillis()
                     v.isPressed = true
                     vibrate(15L, 70)
                     session?.callAttr("set_turn_hold", direction, true)
@@ -316,6 +376,12 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     v.isPressed = false
                     session?.callAttr("set_turn_hold", direction, false)
+                    val heldMs = System.currentTimeMillis() - downMs
+                    // Quick tap turns a clean 30 degrees instead of a tiny 2-degree twitch
+                    if (event.actionMasked == MotionEvent.ACTION_UP && heldMs < 150L) {
+                        val deg = if (direction == "left") 25.0 else -25.0
+                        session?.callAttr("add_turn_radians", Math.toRadians(deg))
+                    }
                     if (event.actionMasked == MotionEvent.ACTION_UP) {
                         v.performClick()
                     }
@@ -328,6 +394,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         button.setOnClickListener {
             if (!handledByTouch) {
                 // TalkBack tap nudges turn by 30 degrees for single-tap accessibility
+                vibrate(16L, 80)
                 val deg = if (direction == "left") 30.0 else -30.0
                 session?.callAttr("add_turn_radians", Math.toRadians(deg))
             }
@@ -407,17 +474,49 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         val orientation = state.optString("phoneOrientation", "flat")
         val levelTitle = state.optString("levelTitle", "")
 
+        val canRotate = state.optBoolean("canRotate", false)
+        val canWalk = state.optBoolean("canWalk", false)
+        val canHands = state.optBoolean("canHands", false)
+        val canJump = state.optBoolean("canJump", false)
+        val leftReady = state.optBoolean("leftFootReady", false)
+        val rightReady = state.optBoolean("rightFootReady", false)
+        val bearingDeg = state.optInt("bearingDeg", 0)
+        val compass = state.optString("compass", "")
+        val statusText = state.optString("statusText", "")
+
         currentMode = mode
         currentTurnMode = turnMode
         hapticsEnabled = haptics
+        canRotateNow = canRotate
 
-        if (lang != currentLanguage) {
-            currentLanguage = lang
-            speechBridge?.setLanguage(lang)
+        if (mode == "playing" && canRotate) {
+            val bucket = bearingDeg / 30
+            if (lastHeadingBucket != -1 && bucket != lastHeadingBucket) {
+                vibrate(10L, 55)
+            }
+            lastHeadingBucket = bucket
         } else {
-            speechBridge?.setLanguage(lang)
+            lastHeadingBucket = -1
         }
-        updateLocalizedControlLabels(lang, orientation, skipAvailable, turnMode)
+
+        currentLanguage = lang
+        speechBridge?.setLanguage(lang)
+
+        updateLocalizedControlLabels(
+            lang = lang,
+            orientation = orientation,
+            skipAvailable = skipAvailable,
+            turnMode = turnMode,
+            canRotate = canRotate,
+            canWalk = canWalk,
+            canHands = canHands,
+            canJump = canJump,
+            leftReady = leftReady,
+            rightReady = rightReady,
+            bearingDeg = bearingDeg,
+            compass = compass,
+            statusText = statusText,
+        )
 
         if (mode == "quit") {
             finish()
@@ -441,6 +540,15 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         orientation: String,
         skipAvailable: Boolean,
         turnMode: String,
+        canRotate: Boolean,
+        canWalk: Boolean,
+        canHands: Boolean,
+        canJump: Boolean,
+        leftReady: Boolean,
+        rightReady: Boolean,
+        bearingDeg: Int,
+        compass: String,
+        statusText: String,
     ) {
         val tr = (lang == "tr")
         splashSubtitle.text = if (tr) {
@@ -453,11 +561,27 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         btnPause.text = if (tr) "Duraklat" else "Pause"
         btnSkip.text = if (tr) "Atla" else "Skip"
         btnSkip.isEnabled = skipAvailable
-        btnSkip.alpha = if (skipAvailable) 1.0f else 0.35f
+        btnSkip.alpha = if (skipAvailable) 1.0f else 0.30f
+        btnSkip.background = ContextCompat.getDrawable(
+            this,
+            if (skipAvailable) R.drawable.bg_pad_foot_ready else R.drawable.bg_pad_action
+        )
         btnSkip.contentDescription = if (tr) {
             if (skipAvailable) "Anlatımı atla, kullanılabilir" else "Atla, şu an kullanılamıyor"
         } else {
             if (skipAvailable) "Skip narration, available" else "Skip, unavailable"
+        }
+
+        val hintSuffix = if (tr) "İpucu" else "Hint"
+        btnStatusHint.text = if (statusText.isNotBlank()) {
+            "$statusText • $bearingDeg° $compass"
+        } else {
+            "$bearingDeg° $compass • $hintSuffix"
+        }
+        btnStatusHint.contentDescription = if (tr) {
+            "$statusText. Yön $bearingDeg derece $compass. Ayrıntılı ipucu için dokunun."
+        } else {
+            "$statusText. Heading $bearingDeg degrees $compass. Tap for detailed hint."
         }
 
         btnShake.text = if (tr) "Salla" else "Shake"
@@ -466,26 +590,88 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             "landscape" -> if (tr) "Duruş: Yatay" else "Hold: Sideways"
             else -> if (tr) "Duruş: Düz" else "Hold: Flat"
         }
-        btnUnplug.text = if (tr) "Kulaklık Çıkar" else "Unplug"
+        btnUnplug.text = if (tr) "Kulaklık" else "Unplug"
+        btnUnplug.contentDescription = if (tr) "Kulaklığı çıkar" else "Unplug headphones"
+
+        btnJump.text = if (tr) "Zıpla" else "Jump"
+        btnJump.alpha = if (canJump) 1.0f else 0.32f
+        btnJump.background = ContextCompat.getDrawable(
+            this,
+            if (canJump) R.drawable.bg_pad_foot_ready else R.drawable.bg_pad_action
+        )
+        btnJump.contentDescription = if (tr) {
+            if (canJump) "Zıpla, açık" else "Zıpla, şu an kilitli"
+        } else {
+            if (canJump) "Jump, unlocked" else "Jump, currently locked"
+        }
+
+        val lockedTag = if (tr) ", şu an kilitli" else ", currently locked"
+        val readyTag = if (tr) ", hazır" else ", ready"
 
         btnLeftHand.text = if (tr) "SOL EL" else "LEFT HAND"
         btnClap.text = if (tr) "ALKIŞ" else "CLAP"
         btnRightHand.text = if (tr) "SAĞ EL" else "RIGHT HAND"
+        val handAlpha = if (canHands) 1.0f else 0.30f
+        btnLeftHand.alpha = handAlpha
+        btnClap.alpha = handAlpha
+        btnRightHand.alpha = handAlpha
+        btnLeftHand.contentDescription = btnLeftHand.text.toString() + if (canHands) readyTag else lockedTag
+        btnClap.contentDescription = btnClap.text.toString() + if (canHands) readyTag else lockedTag
+        btnRightHand.contentDescription = btnRightHand.text.toString() + if (canHands) readyTag else lockedTag
 
         btnTurnLeft.text = if (tr) "◄ SOLA" else "◄ LEFT"
         btnTurnRight.text = if (tr) "SAĞA ►" else "RIGHT ►"
-        turnSwipeView.swipeEnabled = (turnMode == "swipe" || turnMode == "both")
-        turnSwipeView.labelText = when (turnMode) {
+        val rotAlpha = if (canRotate) 1.0f else 0.30f
+        btnTurnLeft.alpha = rotAlpha
+        btnTurnRight.alpha = rotAlpha
+        turnSwipeView.alpha = rotAlpha
+        btnTurnLeft.contentDescription = (if (tr) "Sola dön" else "Turn left") + if (canRotate) "" else lockedTag
+        btnTurnRight.contentDescription = (if (tr) "Sağa dön" else "Turn right") + if (canRotate) "" else lockedTag
+
+        turnSwipeView.swipeEnabled = canRotate && (turnMode == "swipe" || turnMode == "both")
+        turnSwipeView.headingText = "$bearingDeg° $compass"
+        turnSwipeView.labelText = if (!canRotate) {
+            if (tr) "DÖNME KİLİTLİ" else "TURN LOCKED"
+        } else when (turnMode) {
             "gyro" -> if (tr) "JİROSKOP AKTİF" else "GYRO ACTIVE"
             "both" -> if (tr) "◄ KAYDIR VEYA DÖN ►" else "◄ SWIPE OR GYRO ►"
             "buttons" -> if (tr) "DÜĞMELERLE DÖN" else "BUTTONS MODE"
             else -> if (tr) "◄ KAYDIRARAK DÖN ►" else "◄ SWIPE TO TURN ►"
         }
-        turnSwipeView.contentDescription = turnSwipeView.labelText
+        turnSwipeView.contentDescription = "${turnSwipeView.headingText}, ${turnSwipeView.labelText}"
 
         btnLeftFoot.text = if (tr) "SOL AYAK" else "LEFT FOOT"
-        btnJump.text = if (tr) "ZIPLA" else "JUMP"
+        btnAutoWalk.text = if (tr) "İLERİ\nYÜRÜ" else "WALK\nFORWARD"
         btnRightFoot.text = if (tr) "SAĞ AYAK" else "RIGHT FOOT"
+
+        btnLeftFoot.alpha = if (leftReady) 1.0f else if (canWalk) 0.55f else 0.28f
+        btnRightFoot.alpha = if (rightReady) 1.0f else if (canWalk) 0.55f else 0.28f
+        btnAutoWalk.alpha = if (canWalk) 1.0f else 0.28f
+
+        btnLeftFoot.background = ContextCompat.getDrawable(
+            this,
+            if (leftReady) R.drawable.bg_pad_foot_ready else R.drawable.bg_pad_foot
+        )
+        btnRightFoot.background = ContextCompat.getDrawable(
+            this,
+            if (rightReady) R.drawable.bg_pad_foot_ready else R.drawable.bg_pad_foot
+        )
+        btnAutoWalk.background = ContextCompat.getDrawable(
+            this,
+            if (canWalk) R.drawable.bg_pad_foot_ready else R.drawable.bg_pad_action
+        )
+
+        btnLeftFoot.contentDescription = (if (tr) "Sol ayak" else "Left foot") +
+            if (leftReady) readyTag else lockedTag
+        btnRightFoot.contentDescription = (if (tr) "Sağ ayak" else "Right foot") +
+            if (rightReady) readyTag else lockedTag
+        btnAutoWalk.contentDescription = if (tr) {
+            if (canWalk) "İleri yürü, otomatik adım için basılı tutun veya bir adım için dokunun"
+            else "İleri yürü, şu an kilitli"
+        } else {
+            if (canWalk) "Walk forward, hold for steady steps or tap for one step"
+            else "Walk forward, currently locked"
+        }
     }
 
     private fun renderMenu(state: JSONObject) {
@@ -595,6 +781,11 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     override fun onSensorChanged(event: SensorEvent?) {
         if (event == null || currentMode != "playing") return
         when (event.sensor.type) {
+            Sensor.TYPE_GRAVITY -> {
+                gravity[0] = event.values[0]
+                gravity[1] = event.values[1]
+                gravity[2] = event.values[2]
+            }
             Sensor.TYPE_GYROSCOPE -> {
                 if (currentTurnMode != "gyro" && currentTurnMode != "both") {
                     lastGyroTsNs = event.timestamp
@@ -603,9 +794,19 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 if (lastGyroTsNs != 0L) {
                     val dt = (event.timestamp - lastGyroTsNs) / 1_000_000_000.0
                     if (dt in 0.0001..0.2) {
-                        // In portrait hold, rotating around Y/Z axis turns the player
-                        val yawRate = (event.values[1] + event.values[2] * 0.5).toDouble()
-                        if (kotlin.math.abs(yawRate) > 0.04) {
+                        // Project gyroscope angular velocity onto world-up (gravity) axis
+                        // so turning works naturally whether the phone is upright, angled, or flat.
+                        val gNorm = sqrt(
+                            gravity[0] * gravity[0] +
+                                gravity[1] * gravity[1] +
+                                gravity[2] * gravity[2]
+                        ).coerceAtLeast(0.1f)
+                        val yawRate = (
+                            event.values[0] * (gravity[0] / gNorm) +
+                                event.values[1] * (gravity[1] / gNorm) +
+                                event.values[2] * (gravity[2] / gNorm)
+                            ).toDouble()
+                        if (abs(yawRate) > 0.035) {
                             session?.callAttr("add_turn_radians", yawRate * dt)
                         }
                     }
@@ -616,6 +817,12 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 val ax = event.values[0]
                 val ay = event.values[1]
                 val az = event.values[2]
+                if (gravitySensor == null) {
+                    // Low-pass filter accelerometer to estimate gravity vector
+                    gravity[0] = 0.8f * gravity[0] + 0.2f * ax
+                    gravity[1] = 0.8f * gravity[1] + 0.2f * ay
+                    gravity[2] = 0.8f * gravity[2] + 0.2f * az
+                }
                 val gForce = sqrt(ax * ax + ay * ay + az * az) / SensorManager.GRAVITY_EARTH
                 val nowMs = System.currentTimeMillis()
                 if (gForce > 2.35f && nowMs - lastShakeMs > 380L) {
@@ -668,6 +875,14 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                     session?.callAttr("set_turn_hold", "right", phase == "down")
                     return true
                 }
+                if (event.keyCode == KeyEvent.KEYCODE_W) {
+                    session?.callAttr("set_auto_walk_hold", phase == "down")
+                    return true
+                }
+                if (event.keyCode == KeyEvent.KEYCODE_H && phase == "down") {
+                    session?.callAttr("speak_status_hint")
+                    return true
+                }
             }
         }
         return super.dispatchKeyEvent(event)
@@ -695,6 +910,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         lastGyroTsNs = 0L
         gyroSensor?.let { sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
         accelSensor?.let { sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
+        gravitySensor?.let { sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
         val filter = IntentFilter().apply {
             addAction(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
             addAction(Intent.ACTION_HEADSET_PLUG)

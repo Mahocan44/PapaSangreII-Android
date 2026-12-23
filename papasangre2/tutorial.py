@@ -415,16 +415,35 @@ def mobile_lines(lang: str | None = None, turn_mode: str = 'swipe') -> dict:
             'and the middle band lets you turn by swiping or holding the turn buttons.'
         )
 
+    def intro_turn_continue():
+        if tr():
+            return 'Dönmeye devam et; gramofonu ve çeşmeyi geçip anlatıcının sesine doğru dön.'
+        return 'Keep turning all the way around until you face the narrator again.'
+
+    def intro_walk_to_memory():
+        if tr():
+            return 'Anı sesini tam önüne al ve İleri Yürü düğmesini basılı tutarak veya Sol-Sağ Ayak ile sese doğru yürü.'
+        return 'Face the memory chime and walk straight toward it using Walk Forward or Left and Right Foot.'
+
+    def intro_open_door_approach():
+        if tr():
+            return 'Kapı sesine doğru dön ve yürü; kapıya ulaşınca Sol El veya Sağ El ile aç.'
+        return 'Turn toward the door sound and walk to it, then open it with Left Hand or Right Hand.'
+
     return {
         'blind_ps2_skip_tuto': skip_explanation,
         'INTRO_SPEECH_training_0a_SPA_UOS': turning,
         'INTRO_SPEECH_training_0a_prompt_SPA_UOS': turning,
+        'INTRO_SPEECH_training_on_see_gramophone_SPA_UOS': intro_turn_continue,
+        'INTRO_SPEECH_training_on_see_fountain_SPA_UOS': intro_turn_continue,
         'INTRO_SPEECH_training_1a_SPA_UOS': turning,
         'INTRO_SPEECH_training_1a_prompt_SPA_UOS': turning,
         'INTRO_SPEECH_training_turn_to_face_me_SPA_UOS': turning,
+        'INTRO_SPEECH_training_2_SPA_UOS': intro_walk_to_memory,
         'INTRO_SPEECH_prompt_no_walk_SPA_UOS': walking,
         'INTRO_SPEECH_training_6_SPA_UOS': clapping,
         'INTRO_SPEECH_prompt_no_clap_SPA_UOS': clapping,
+        'INTRO_SPEECH_training_9_SPA_UOS': intro_open_door_approach,
         'INTRO_SPEECH_training_10a_UOS': one_hand,
         'INTRO_SPEECH_training_prompt_open_door_UOS': one_hand,
         '1_SPEECH_prompt_no_clap_UOS': clapping,

@@ -5,11 +5,13 @@ and game state, while exposing simple, thread-safe command methods to Kotlin:
 
 * Native menus rendered in Kotlin (TalkBack & touch friendly) while audio
   atmosphere, UI button sounds, and localized speech run in sync.
-* Full mobile gameplay inputs: left/right foot, jump, left/right hand, clap,
-  multi-touch chord resolution, swipe turning, gyroscope yaw turning, hold
+* Full mobile gameplay inputs: left/right foot, smart auto-alternating walk
+  (hold or single-tap), jump, left/right hand, clap, multi-touch chord
+  resolution, swipe turning, gravity-projected gyroscope yaw turning, hold
   turn buttons, real accelerometer shake + shake button, phone orientation
-  (portrait / landscape / flat), headphone unplug, skip, and pause.
-* Live Turkish / English language switching synced with Android TTS.
+  (portrait / landscape / flat), headphone unplug, skip, status hint, and pause.
+* Live control-gate feedback (visual + spoken Turkish/English unlock cues)
+  and live compass direction updates.
 """
 
 from __future__ import annotations
@@ -31,13 +33,14 @@ from .audio.bank import SoundBank
 from .audio.engine import AudioEngine
 from .core.game import Game
 from .input.chords import ChordResolver
-from .input.interpreter import LEFT, RIGHT
+from .input.interpreter import LEFT, ON, RIGHT
 from .save import GameProgress
 from .shell import (
     about_menu,
     achievement_text,
     achievements_menu,
     adios_menu,
+    guide_menu,
     level_complete_menu,
     level_failed_menu,
     level_menu,
@@ -50,6 +53,7 @@ from .util import paths, sysaudio
 from .util.settings import Settings
 
 FRAME_DT = 0.01
+AUTO_WALK_INTERVAL = 0.42          # ~143 steps/min: brisk walk, safely below trip threshold
 
 
 class MobileSession:
@@ -70,7 +74,7 @@ class MobileSession:
 
         # State machine
         self.mode: str = 'loading'     # loading | splash | menu | playing | quit
-        self.menu_kind: str = ''       # main | levels | settings | achievements | about | pause | win | lose | adios
+        self.menu_kind: str = ''       # main | levels | guide | settings | achievements | about | pause | win | lose | adios
         self.menu = None
         self._return_to_pause: bool = False
         self._splash_sound = None
@@ -79,8 +83,12 @@ class MobileSession:
         # Live gameplay inputs
         self._hold_left: bool = False
         self._hold_right: bool = False
+        self._hold_auto_walk: bool = False
+        self._next_auto_foot: str = LEFT
+        self._last_auto_step_at: float = 0.0
         self._pending_turn_rad: float = 0.0
-        self._last_skip_state: bool = False
+        self._last_hud_sig = None
+        self._prev_gates = (False, False, False, False)   # (rotate, walk, hands, jump)
         self._app_paused: bool = False
         self._paused_by_lifecycle: bool = False
 
@@ -158,6 +166,12 @@ class MobileSession:
     def send_action(self, action: str, phase: str = 'down') -> None:
         self._cmd_q.put(('action', (str(action), str(phase))))
 
+    def set_auto_walk_hold(self, held: bool) -> None:
+        self._cmd_q.put(('auto_walk_hold', bool(held)))
+
+    def step_auto_foot(self) -> None:
+        self._cmd_q.put(('auto_step', None))
+
     def set_turn_hold(self, direction: str, held: bool) -> None:
         self._cmd_q.put(('turn_hold', (str(direction), bool(held))))
 
@@ -181,6 +195,9 @@ class MobileSession:
 
     def trigger_pause(self) -> None:
         self._cmd_q.put(('pause', None))
+
+    def speak_status_hint(self) -> None:
+        self._cmd_q.put(('status_hint', None))
 
     def on_app_pause(self) -> None:
         self._cmd_q.put(('lifecycle_pause', None))
@@ -226,6 +243,40 @@ class MobileSession:
             except Exception:                                    # noqa: BLE001
                 pass
 
+    def _live_controls(self) -> tuple[bool, bool, bool, bool, bool, bool, bool, int]:
+        if self.game is None:
+            return (False, False, False, False, False, False, False, 0)
+        mi = self.game.interpreter
+        tripped = (mi.player_state == 3)
+        can_rot = bool(mi.player_can_rotate)
+        can_walk = bool(mi.player_can_walk and not tripped)
+        can_hands = bool(mi.player_can_use_hands and not tripped)
+        can_jump = bool(mi.player_can_jump and not tripped)
+        left_ready = bool(can_walk and mi.feet.get(LEFT) == ON)
+        right_ready = bool(can_walk and mi.feet.get(RIGHT) == ON)
+        bearing = 0
+        if self.game.level is not None and self.game.level.player is not None:
+            bearing = int(round(self.game.level.player.bearing_degrees)) % 360
+        return (can_rot, can_walk, can_hands, can_jump, left_ready, right_ready, tripped, bearing)
+
+    def _status_text(self, lang: str, can_rot: bool, can_walk: bool,
+                     can_hands: bool, can_jump: bool, tripped: bool,
+                     skip_available: bool) -> str:
+        if tripped:
+            return i18n.t('status_tripped', lang=lang)
+        active = []
+        if can_rot:
+            active.append(i18n.t('ctrl_turn', lang=lang))
+        if can_walk:
+            active.append(i18n.t('ctrl_walk', lang=lang))
+        if can_hands:
+            active.append(i18n.t('ctrl_hands', lang=lang))
+        if can_jump:
+            active.append(i18n.t('ctrl_jump', lang=lang))
+        if not active:
+            return i18n.t('status_listen_skip' if skip_available else 'status_listen', lang=lang)
+        return i18n.t('status_ready', lang=lang, controls=', '.join(active))
+
     def _snapshot(self) -> dict:
         lang = self.settings.language if self.settings else i18n.get_language()
         turn_mode = self.settings.turn_mode if self.settings else 'swipe'
@@ -250,6 +301,14 @@ class MobileSession:
         level_name = self.game.level_name if self.game else ''
         level_title = self.game.title(level_name) if (self.game and level_name) else ''
         orientation = (self.game.phone.orientation or 'flat') if self.game else 'flat'
+        skip_available = bool(self.game.skip_button) if self.game else False
+        can_rot, can_walk, can_hands, can_jump, left_ready, right_ready, tripped, bearing = (
+            self._live_controls()
+        )
+        compass = i18n.compass_name(bearing, lang=lang)
+        status_text = self._status_text(
+            lang, can_rot, can_walk, can_hands, can_jump, tripped, skip_available
+        )
         return {
             'mode': 'menu' if self.mode in ('menu', 'paused', 'after_level') else self.mode,
             'menuKind': self.menu_kind,
@@ -261,8 +320,18 @@ class MobileSession:
             'haptics': haptics,
             'levelName': level_name,
             'levelTitle': level_title,
-            'skipAvailable': bool(self.game.skip_button) if self.game else False,
+            'skipAvailable': skip_available,
             'phoneOrientation': orientation,
+            'canRotate': can_rot,
+            'canWalk': can_walk,
+            'canHands': can_hands,
+            'canJump': can_jump,
+            'leftFootReady': left_ready,
+            'rightFootReady': right_ready,
+            'tripped': tripped,
+            'bearingDeg': bearing,
+            'compass': compass,
+            'statusText': status_text,
             'items': items,
         }
 
@@ -361,14 +430,24 @@ class MobileSession:
         self.chords.clear()
         self._hold_left = False
         self._hold_right = False
+        self._hold_auto_walk = False
+        self._next_auto_foot = LEFT
+        self._last_auto_step_at = 0.0
         self._pending_turn_rad = 0.0
-        self._last_skip_state = False
+        self._last_hud_sig = None
         self._return_to_pause = False
         self.menu = None
         self.menu_kind = ''
         self.mode = 'playing'
         self._refresh_tutorials()
         self.game.load(name)
+        mi = self.game.interpreter
+        self._prev_gates = (
+            bool(mi.player_can_rotate),
+            bool(mi.player_can_walk),
+            bool(mi.player_can_use_hands),
+            bool(mi.player_can_jump),
+        )
         self._emit_state()
 
     def _pause_game(self) -> None:
@@ -378,6 +457,7 @@ class MobileSession:
         self.chords.clear()
         self._hold_left = False
         self._hold_right = False
+        self._hold_auto_walk = False
         self._pending_turn_rad = 0.0
         self._open_menu(
             'pause',
@@ -388,6 +468,7 @@ class MobileSession:
     def _enter_after_level(self) -> None:
         self._hold_left = False
         self._hold_right = False
+        self._hold_auto_walk = False
         self._pending_turn_rad = 0.0
         kind, name, other = self.game.outcome
         lang = self.settings.language
@@ -424,7 +505,6 @@ class MobileSession:
             if item.value == 'language':
                 i18n.set_language(self.settings.language)
                 self._refresh_tutorials()
-                # Rebuild settings menu immediately in the newly selected language
                 self._open_menu(
                     'settings',
                     settings_menu(self.settings, self.engine, mobile=True,
@@ -527,6 +607,14 @@ class MobileSession:
         if act == 'levels':
             self._open_menu('levels', level_menu(self.base, self.progress, lang=lang), mode='menu')
             return
+        if act == 'guide':
+            self._return_to_pause = (self.mode == 'paused')
+            self._open_menu(
+                'guide',
+                guide_menu(lang=lang),
+                mode='paused' if self._return_to_pause else 'menu',
+            )
+            return
         if act == 'settings':
             self._return_to_pause = (self.mode == 'paused')
             self._open_menu(
@@ -550,7 +638,7 @@ class MobileSession:
             self._enter_main_menu(start_atmos=True)
             return
         if act == 'back':
-            if self.menu_kind == 'settings' and self._return_to_pause:
+            if self.menu_kind in ('settings', 'guide') and self._return_to_pause:
                 self._return_to_pause = False
                 self._open_menu(
                     'pause',
@@ -568,6 +656,51 @@ class MobileSession:
             self._splash_sound = None
         self._enter_main_menu(start_atmos=True)
 
+    def _step_auto_foot(self, now: float) -> None:
+        """Take one clean alternating step using whichever foot is currently ready."""
+        g = self.game
+        mi = g.interpreter
+        if not mi.player_can_walk or mi.player_state == 3:
+            return
+        g.bus.now = g.now
+        order = (self._next_auto_foot, RIGHT if self._next_auto_foot == LEFT else LEFT)
+        for foot in order:
+            if mi.feet.get(foot) == ON:
+                if mi.foot_pressed(foot):
+                    mi.foot_released(foot)
+                    self._next_auto_foot = RIGHT if foot == LEFT else LEFT
+                    self._last_auto_step_at = now
+                break
+        g.bus.update(g.now)
+
+    def _speak_status_hint(self) -> None:
+        lang = self.settings.language
+        can_rot, can_walk, can_hands, can_jump, _lr, _rr, tripped, bearing = self._live_controls()
+        parts = []
+        if self.game.pause_text:
+            parts.append(self.game.pause_text)
+        if tripped:
+            parts.append(i18n.t('status_tripped', lang=lang))
+        else:
+            active = []
+            if can_rot:
+                active.append(i18n.t('ctrl_turn', lang=lang))
+            if can_walk:
+                active.append(i18n.t('ctrl_walk', lang=lang))
+            if can_hands:
+                active.append(i18n.t('ctrl_hands', lang=lang))
+            if can_jump:
+                active.append(i18n.t('ctrl_jump', lang=lang))
+            if active:
+                parts.append(i18n.t('hint_controls', lang=lang, controls=', '.join(active)))
+            else:
+                parts.append(i18n.t('hint_controls_locked', lang=lang))
+        parts.append(i18n.t('hint_heading', lang=lang, deg=bearing,
+                            compass=i18n.compass_name(bearing, lang=lang)))
+        if self.game.skip_button:
+            parts.append(i18n.t('hint_skip_on', lang=lang))
+        self._say(' '.join(parts), interrupt=True)
+
     def _apply_play_action(self, action: str) -> None:
         g = self.game
         mi = g.interpreter
@@ -576,6 +709,7 @@ class MobileSession:
             foot = LEFT if action == 'foot_left' else RIGHT
             if mi.foot_pressed(foot):
                 mi.foot_released(foot)
+                self._next_auto_foot = RIGHT if foot == LEFT else LEFT
         elif action == 'jump':
             mi.jump()
         elif action in ('hand_left', 'hand_right'):
@@ -648,6 +782,17 @@ class MobileSession:
             return True
         if self.mode != 'playing':
             return True
+        if kind == 'status_hint':
+            self._speak_status_hint()
+            return True
+        if kind == 'auto_walk_hold':
+            self._hold_auto_walk = bool(payload)
+            if self._hold_auto_walk and (now - self._last_auto_step_at >= AUTO_WALK_INTERVAL * 0.65):
+                self._step_auto_foot(now)
+            return True
+        if kind == 'auto_step':
+            self._step_auto_foot(now)
+            return True
         if kind == 'action':
             act, phase = payload
             if act in ('jump', 'clap', 'skip', 'shake', 'unplug_headphones',
@@ -687,6 +832,28 @@ class MobileSession:
             self._emit_state()
         return True
 
+    def _check_control_unlocks(self) -> None:
+        mi = self.game.interpreter
+        cur = (
+            bool(mi.player_can_rotate),
+            bool(mi.player_can_walk),
+            bool(mi.player_can_use_hands),
+            bool(mi.player_can_jump),
+        )
+        prev = self._prev_gates
+        self._prev_gates = cur
+        if not self.settings.pc_instructions:
+            return
+        lang = self.settings.language
+        if cur[0] and not prev[0]:
+            self._say(i18n.t('unlock_turn', lang=lang), interrupt=False)
+        if cur[1] and not prev[1]:
+            self._say(i18n.t('unlock_walk', lang=lang), interrupt=False)
+        if cur[2] and not prev[2]:
+            self._say(i18n.t('unlock_hands', lang=lang), interrupt=False)
+        if cur[3] and not prev[3]:
+            self._say(i18n.t('unlock_jump', lang=lang), interrupt=False)
+
     def _run_loop(self) -> None:
         try:
             self._init_engine()
@@ -723,6 +890,9 @@ class MobileSession:
                     for press in self.chords.update(now):
                         self._apply_play_action(press.action)
 
+                    if self._hold_auto_walk and (now - self._last_auto_step_at >= AUTO_WALK_INTERVAL):
+                        self._step_auto_foot(now)
+
                     turn_rad = self._pending_turn_rad
                     self._pending_turn_rad = 0.0
                     rate = self.settings.turn_rate
@@ -734,9 +904,19 @@ class MobileSession:
                         self.game.interpreter.rotate_by(turn_rad)
 
                     self.game.update(dt)
+                    self._check_control_unlocks()
 
-                    if bool(self.game.skip_button) != self._last_skip_state:
-                        self._last_skip_state = bool(self.game.skip_button)
+                    can_rot, can_walk, can_hands, can_jump, lr, rr, tripped, bearing = (
+                        self._live_controls()
+                    )
+                    hud_sig = (
+                        bool(self.game.skip_button),
+                        can_rot, can_walk, can_hands, can_jump,
+                        lr, rr, tripped,
+                        bearing // 5,
+                    )
+                    if hud_sig != self._last_hud_sig:
+                        self._last_hud_sig = hud_sig
                         self._emit_state()
 
                     if self.game.finished:

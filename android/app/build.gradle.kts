@@ -22,8 +22,8 @@ android {
         applicationId = "com.mahocan44.papasangre2"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.0.1-tr"
+        versionCode = 3
+        versionName = "1.1.0-tr"
 
         ndk {
             abiFilters += requestedAbis

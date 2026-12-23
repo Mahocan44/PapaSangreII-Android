@@ -121,6 +121,31 @@ _STRINGS: dict[str, dict[str, str]] = {
             'a dark world entirely from sound. Make sure left and right earbuds are '
             'in the correct ears and keep volume at a safe level.'
         ),
+        'how_to_play': 'How to Play (Guide)',
+        'status_listen': 'Listen to the narrator…',
+        'status_listen_skip': 'Listen… (Skip is available)',
+        'status_tripped': 'You tripped! Wait 2 seconds…',
+        'status_ready': 'Ready: {controls}',
+        'ctrl_turn': 'Turn',
+        'ctrl_walk': 'Walk',
+        'ctrl_hands': 'Hands',
+        'ctrl_jump': 'Jump',
+        'unlock_turn': 'Turning unlocked. Swipe the middle bar or use Left and Right turn buttons.',
+        'unlock_walk': 'Walking unlocked. Hold Walk Forward, or tap Left Foot and Right Foot alternately.',
+        'unlock_hands': 'Hands unlocked. You can now use Left Hand, Right Hand, or Clap.',
+        'unlock_jump': 'Jumping unlocked. Tap Jump or press both feet together.',
+        'hint_heading': 'Facing {deg} degrees, {compass}.',
+        'hint_controls': 'Active controls: {controls}.',
+        'hint_controls_locked': 'Controls are locked right now. Listen to the narration.',
+        'hint_skip_on': 'Skip is available.',
+        'compass_n': 'North',
+        'compass_ne': 'Northeast',
+        'compass_e': 'East',
+        'compass_se': 'Southeast',
+        'compass_s': 'South',
+        'compass_sw': 'Southwest',
+        'compass_w': 'West',
+        'compass_nw': 'Northwest',
     },
     'tr': {
         'lang_name_tr': 'Türkçe',
@@ -202,8 +227,63 @@ _STRINGS: dict[str, dict[str, str]] = {
             'dünya kurmak için binaural ses kullanır. Sol ve sağ kulaklıkları doğru '
             'kulaklarınıza taktığınızdan emin olun ve sesi güvenli düzeyde tutun.'
         ),
+        'how_to_play': 'Nasıl Oynanır (Rehber)',
+        'status_listen': 'Anlatımı dinle…',
+        'status_listen_skip': 'Anlatımı dinle… (Atla açık)',
+        'status_tripped': 'Tökezledin! 2 saniye bekle…',
+        'status_ready': 'Açık: {controls}',
+        'ctrl_turn': 'Dönme',
+        'ctrl_walk': 'Yürüme',
+        'ctrl_hands': 'Eller',
+        'ctrl_jump': 'Zıplama',
+        'unlock_turn': 'Dönme açıldı. Ortayı kaydır veya Sola, Sağa düğmeleriyle yavaşça etrafında dön.',
+        'unlock_walk': 'Yürüme açıldı. İleri Yürü düğmesini basılı tut ya da Sol Ayak ve Sağ Ayak düğmelerine sırayla dokun.',
+        'unlock_hands': 'Eller açıldı. Sol El, Sağ El veya Alkış düğmesini kullanabilirsin.',
+        'unlock_jump': 'Zıplama açıldı. Zıpla düğmesine veya iki ayağa aynı anda bas.',
+        'hint_heading': 'Yönün {deg} derece, {compass}.',
+        'hint_controls': 'Şu an açık kontroller: {controls}.',
+        'hint_controls_locked': 'Kontroller şu an hikâye nedeniyle kilitli, anlatımı dinle.',
+        'hint_skip_on': 'Atla düğmesi şu an kullanılabilir.',
+        'compass_n': 'Kuzey',
+        'compass_ne': 'Kuzeydoğu',
+        'compass_e': 'Doğu',
+        'compass_se': 'Güneydoğu',
+        'compass_s': 'Güney',
+        'compass_sw': 'Güneybatı',
+        'compass_w': 'Batı',
+        'compass_nw': 'Kuzeybatı',
     },
 }
+
+
+def compass_name(degrees: float, lang: str | None = None) -> str:
+    idx = int(((degrees % 360.0) + 22.5) // 45.0) % 8
+    keys = ('compass_n', 'compass_ne', 'compass_e', 'compass_se',
+            'compass_s', 'compass_sw', 'compass_w', 'compass_nw')
+    return t(keys[idx], lang=lang)
+
+
+def guide_rows(lang: str | None = None) -> list[str]:
+    """Step-by-step interactive mobile guide shown in the How to Play menu."""
+    if is_turkish(lang):
+        return [
+            '1. Temel Kural (Kulaklarınla Gör): Papa Sangre II tamamen 3 boyutlu sesle oynanır. Hedef ses sol kulağındaysa sola, sağ kulağındaysa sağa dön. Ses iki kulağında eşit ve tam önünde duyulduğunda doğru yöne bakıyorsun demektir.',
+            '2. Kontroller Ne Zaman Açılır?: Bölümlerin başında anlatıcı konuşurken kontroller kilitlidir ve düğmeler soluk görünür. Bir kontrol açıldığında uygulama sana Türkçe olarak sesli haber verir. Üstteki İpucu/Durum çubuğuna dokunarak her an açık kontrolleri, yönünü ve hedefini dinleyebilirsin.',
+            '3. Dönme Kontrolleri: Ortadaki geniş alanı parmağınla sola veya sağa kaydırarak pürüzsüzce dönebilirsin. İstersen Sola ve Sağa düğmelerine basılı tut, ya da tek dokunuşla (TalkBack ile çift dokunuşla) 30 derece dön. Her 30 derecede hafif titreşim hissedersin. Ayarlardan Jiroskop modunu da açabilirsin.',
+            '4. Yürüme ve Kolay Yürüme: Alttaki İLERİ YÜRÜ düğmesini basılı tutarsan karakterin tökezlemeden dengeli adımlarla otomatik yürür; tek dokunuşta ise sıradaki ayağıyla 1 adım atar. İstersen orijinal tarzda Sol Ayak ve Sağ Ayak düğmelerine sırayla dokunarak (Sol, Sağ, Sol, Sağ) kendi hızını ayarlayabilirsin. Aynı ayağa art arda basma veya çok hızlı basma, yoksa tökezlersin.',
+            '5. Eller, Alkış ve Zıplama: Üstteki SOL EL ve SAĞ EL düğmeleri kapı açar, silah/fener/fotoğraf makinesi kullanır. Canavarları veya sesleri korkutmak için iki el düğmesine aynı anda bas ya da ortadaki ALKIŞ düğmesine dokun. Zıplama gereken yerlerde iki ayağa aynı anda bas veya ZIPLA düğmesini kullan.',
+            '6. Özel Sensör Düğmeleri: Üst çubuktaki Salla düğmesi telefonu sallamak yerine geçer (telefonu gerçekten sallasan da çalışır). Duruş düğmesi telefonu düz, dikey ve yatay konumlar arasında değiştirir. Kulaklık Çıkar düğmesi 18b bölümünde kulaklığını fiziksel olarak çıkarmadan ilerlemeni sağlar. İşaret sesi (çınlama) duyunca Atla düğmesi açılır.',
+            '7. Bölüm 1 (Öldün) Nasıl Geçilir?: Önce anlatıcıyı dinle. Dönme açılınca etrafında yavaşça tam bir 360 derece dön (gramofon ve çeşme seslerini geç, sonra anlatıcının sesine dön). İlk anı çınlamasına dön; yürüme açılınca İleri Yürü veya Sol-Sağ Ayak ile sese doğru yürü. Toplam 5 anıyı topla (4. anıdan sonra korkutucu sesler gelince ALKIŞ düğmesine bas). Son olarak kapı sesine yürüyüp Sol El veya Sağ El ile kapıyı aç!',
+        ]
+    return [
+        '1. Core Rule (See With Your Ears): Wear headphones. If a sound is in your left ear, turn left; if in your right ear, turn right. When it sounds centered right in front of you, walk straight toward it.',
+        '2. Control Locks: At the start of levels the narrator locks controls until ready; dimmed buttons mean locked. The app announces when Turning, Walking, Hands, or Jump unlock. Tap the Status/Hint bar anytime to hear your heading, active controls, and objective.',
+        '3. Turning: Drag left/right on the middle swipe strip, hold Left/Right buttons to turn smoothly, or tap them for 30-degree steps (with haptic clicks every 30 degrees). You can also enable Gyroscope mode in Settings.',
+        '4. Walking: Hold WALK FORWARD in the bottom center for steady automatic steps (or tap it once per step), or alternate LEFT FOOT and RIGHT FOOT manually for precise sneaking or sprinting. Avoid tapping too fast or you will trip.',
+        '5. Hands, Clap & Jump: Tap LEFT HAND or RIGHT HAND to interact or use items. Press both hands together or tap CLAP to clap. When jumping is enabled, press both feet or tap JUMP.',
+        '6. Special Actions: Use Shake (or physically shake the phone), Posture (Flat/Upright/Sideways), Unplug Headphones, Pause, and Skip (when the chime plays).',
+        '7. Level 1 Walkthrough: Wait for Turning to unlock, slowly turn 360 degrees past the gramophone and fountain, then face the narrator and the first memory chime. When Walking unlocks, walk into each of the 5 memory chimes, tap CLAP when voices surround you after memory 4, then walk to the exit door and tap either hand to open it.',
+    ]
 
 
 def t(key: str, lang: str | None = None, **kwargs) -> str:

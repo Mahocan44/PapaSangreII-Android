@@ -67,11 +67,18 @@ def test_turkish_menus_and_mobile_settings(tmp_path):
         assert labels == [
             'Oyuna başla',
             'Bölüm Seç',
+            'Nasıl Oynanır (Rehber)',
             'Ayarlar',
             'Başarımlar',
             'Hakkında',
             'Çıkış',
         ]
+        from papasangre2.shell import guide_menu
+        gm = guide_menu(lang='tr')
+        assert gm.title == 'Nasıl Oynanır (Rehber)'
+        assert len(gm.items) >= 8
+        assert i18n.compass_name(0, lang='tr') == 'Kuzey'
+        assert i18n.compass_name(90, lang='tr') == 'Doğu'
 
         lm = level_menu(paths.game_bundle(), _Progress(['ps2_1']), lang='tr')
         assert lm.title == 'Bölüm Seç'
