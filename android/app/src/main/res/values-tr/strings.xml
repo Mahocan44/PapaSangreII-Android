@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Papa Sangre II</string>
+    <string name="loading_engine">3 boyutlu ses motoru başlatılıyor…</string>
+    <string name="headphones_prompt">Kulaklık takın • Devam etmek için dokunun</string>
+</resources>

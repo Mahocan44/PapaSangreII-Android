@@ -299,3 +299,212 @@ def pc_about(keymap) -> str:
             f'clap, and both feet together jump. Turn with {keys(keymap, A.TURN_LEFT)} and '
             f'{keys(keymap, A.TURN_RIGHT)}. There are no Gyro, Swipe or Tilt modes: the keys '
             'do the turning. Every key can be changed in Settings.')
+
+
+def mobile_lines(lang: str | None = None, turn_mode: str = 'swipe') -> dict:
+    """Mobile touch/sensor equivalents of tutorial lines, in Turkish or English."""
+    from . import i18n                                           # noqa: PLC0415
+
+    def tr() -> bool:
+        return i18n.is_turkish(lang)
+
+    def turning():
+        if tr():
+            if turn_mode == 'gyro':
+                return 'Dönmek için telefonu veya vücudunu sağa sola çevir, ya da ortadaki Sola Dön ve Sağa Dön düğmelerini kullan.'
+            if turn_mode == 'buttons':
+                return 'Dönmek için ortadaki Sola Dön ve Sağa Dön düğmelerine basılı tut.'
+            return 'Dönmek için ekranın ortasını sola veya sağa kaydır, ya da Sola Dön ve Sağa Dön düğmelerine basılı tut.'
+        if turn_mode == 'gyro':
+            return 'Turn by rotating your phone, or hold the Turn Left and Turn Right buttons in the middle.'
+        if turn_mode == 'buttons':
+            return 'Turn by holding the Turn Left and Turn Right buttons in the middle of the screen.'
+        return 'Turn by swiping left or right across the middle strip, or hold Turn Left and Turn Right.'
+
+    def walking():
+        if tr():
+            return 'Yürümek için alttaki Sol Ayak ve Sağ Ayak düğmelerine sırayla dokun.'
+        return 'Walk forward by tapping Left Foot and Right Foot at the bottom one after the other.'
+
+    def clapping():
+        if tr():
+            return 'Alkışlamak için üstteki iki el düğmesine aynı anda dokun veya ortadaki Alkış düğmesine bas.'
+        return 'Clap by tapping both hand buttons together, or tap the Clap button between them.'
+
+    def one_hand():
+        if tr():
+            return 'Üstteki Sol El veya Sağ El düğmelerinden birine dokun.'
+        return 'Tap either Left Hand or Right Hand near the top of the screen.'
+
+    def holding():
+        if tr():
+            return 'Telefonu dik veya yan tutmak için üstteki Duruş düğmesine dokun.'
+        return 'Tap the Phone Posture button at the top to switch between upright and sideways.'
+
+    def shaking():
+        if tr():
+            return 'Telefonu salla veya üstteki Salla düğmesine arka arkaya dokun.'
+        return 'Shake your phone, or tap the Shake button at the top repeatedly.'
+
+    def rifle():
+        if tr():
+            return 'Havalı tüfeği ateşlemek için Sol El düğmesine dokun.'
+        return 'Tap Left Hand to fire the air rifle.'
+
+    def left_hand():
+        if tr():
+            return 'Sol El düğmesine dokun.'
+        return 'Tap Left Hand.'
+
+    def pistol():
+        if tr():
+            return 'Su tabancasını ateşlemek için Sol El düğmesine dokun.'
+        return 'Tap Left Hand to fire the water pistol.'
+
+    def throwing():
+        if tr():
+            return 'Cam atmak için Sağ El düğmesine dokun.'
+        return 'Tap Right Hand to throw the glass.'
+
+    def extinguisher():
+        if tr():
+            return 'Yangın söndürücü için Sol El düğmesine dokun.'
+        return 'Tap Left Hand to use the fire extinguisher.'
+
+    def extinguisher_and_sand():
+        if tr():
+            return 'Sol El yangın söndürücüyü kullanır, Sağ El öne kum serper.'
+        return 'Left Hand uses the extinguisher. Right Hand throws sand ahead.'
+
+    def knife():
+        if tr():
+            return 'Hançeri kullanmak için Sağ El düğmesine dokun.'
+        return 'Tap Right Hand to use the knife.'
+
+    def jumping():
+        if tr():
+            return 'Zıplamak için iki ayak düğmesine aynı anda dokun veya alttaki Zıpla düğmesine bas.'
+        return 'Jump by tapping both feet together, or tap the Jump button between them.'
+
+    def camera():
+        if tr():
+            return 'Fotoğraf çekmek için Sağ El düğmesine dokun.'
+        return 'Tap Right Hand to take the photo.'
+
+    def unplugging():
+        if tr():
+            return 'Kulaklığı çıkarmak için üstteki Kulaklık Çıkar düğmesine dokun; gerisini duymak için kulaklığını takılı tutabilirsin.'
+        return 'Tap the Unplug Headphones button at the top; keep your headphones on to hear the rest.'
+
+    def hands():
+        if tr():
+            return 'Üstteki Sol El ve Sağ El düğmelerini kullan.'
+        return 'Use the Left Hand and Right Hand buttons near the top.'
+
+    def skip_explanation():
+        if tr():
+            return (
+                'O işaret sesini duyduğunda üstteki Atla düğmesine dokunarak geçebilirsin. '
+                'Duraklat düğmesi sol üsttedir. Altta Sol Ayak, Zıpla ve Sağ Ayak; '
+                'üstte Sol El, Alkış ve Sağ El; ortada ise kaydırmalı dönüş alanı ile '
+                'Sola Dön ve Sağa Dön düğmeleri bulunur.'
+            )
+        return (
+            'When you hear that chime, tap Skip at the top to skip ahead. '
+            'Pause is top left. Feet and Jump are at the bottom, Hands and Clap near the top, '
+            'and the middle band lets you turn by swiping or holding the turn buttons.'
+        )
+
+    return {
+        'blind_ps2_skip_tuto': skip_explanation,
+        'INTRO_SPEECH_training_0a_SPA_UOS': turning,
+        'INTRO_SPEECH_training_0a_prompt_SPA_UOS': turning,
+        'INTRO_SPEECH_training_1a_SPA_UOS': turning,
+        'INTRO_SPEECH_training_1a_prompt_SPA_UOS': turning,
+        'INTRO_SPEECH_training_turn_to_face_me_SPA_UOS': turning,
+        'INTRO_SPEECH_prompt_no_walk_SPA_UOS': walking,
+        'INTRO_SPEECH_training_6_SPA_UOS': clapping,
+        'INTRO_SPEECH_prompt_no_clap_SPA_UOS': clapping,
+        'INTRO_SPEECH_training_10a_UOS': one_hand,
+        'INTRO_SPEECH_training_prompt_open_door_UOS': one_hand,
+        '1_SPEECH_prompt_no_clap_UOS': clapping,
+        '1_SPEECH_precollect_3_UOS': one_hand,
+        '1_SPEECH_open_case': one_hand,
+        '4_SPEECH_oncollect_4_UOS': clapping,
+        '5a_SPEECH_intro1_SPA_UOS': holding,
+        '5a_SPEECH_prompt_hold_it_up_SPA_UOS': holding,
+        '5a_SPEECH_portrait_alert_SPA_UOS': holding,
+        '5a_SPEECH_intro2_SPA_UOS': shaking,
+        '5a_SPEECH_prompt_drop_needle_UOS': one_hand,
+        '6_SPEECH_instructions_shoot_ducks_UOS': rifle,
+        '7_SPEECH_warning_floor_fall_UOS': hands,
+        '7_SPEECH_warning_floor_fall_short_UOS': hands,
+        '7_SPEECH_prompt_pull_yourself_out': hands,
+        '8_SPEECH_warning_penguin_appear_UOS': clapping,
+        '8_SPEECH_prompt_penguin_close_UOS': clapping,
+        '8_SPEECH_oncollect_1_UOS': clapping,
+        '9_submarine_SPEECH_instruction_trapped_man_UOS': left_hand,
+        '10_SPEECH_intro_UOS': throwing,
+        '11_SPEECH_oncollect_turnOver_SPA_UOS': one_hand,
+        '11b_SPEECH_intro_UOS_PRE': pistol,
+        '12_SPEECH_duck_warning_1_UOS': rifle,
+        '12_SPEECH_prompt_smash_record_UOS': shaking,
+        '12_SPEECH_white_room_destroy_UOS': shaking,
+        '13_submarine_SPEECH_intro_UOS': one_hand,
+        '13_submarine_SPEECH_precollect_long_UOS': one_hand,
+        '13_submarine_SPEECH_prompt_lift_needle_UOS': one_hand,
+        '13_submarine_SPEECH_prompt_smash_record_UOS': shaking,
+        '13_submarine_SPEECH_white_room_destroy_UOS': shaking,
+        '14_SPEECH_intro_UOS': extinguisher_and_sand,
+        '14_SPEECH__extinguisher_1_UOS': extinguisher,
+        '14_SPEECH__extinguisher_2_UOS': extinguisher,
+        '14_SPEECH__smash_memory_1_UOS': extinguisher,
+        '14_SPEECH_banging_instructions_UOS': extinguisher,
+        '14_SPEECH__shake_extinguisher_UOS': shaking,
+        '14_SPEECH__shake_extinguisher_2_UOS': shaking,
+        '14_SPEECH__prompt_smash_record_UOS': shaking,
+        '14_SPEECH__white_room_destroy_UOS': shaking,
+        '15_SPEECH_intro_once_moving_UOS': knife,
+        '15_SPEECH_hint': knife,
+        '15_SPEECH_warning_penguin_appear_1_UOS': clapping,
+        '15_SPEECH_prompt_under_ice_UOS': jumping,
+        '15_SPEECH_prompt_jump_UOS': jumping,
+        '15_SPEECH_prompt_smash_record_UOS': shaking,
+        '15_SPEECH_white_room_destroy_UOS': shaking,
+        '16_SPEECH_prompt_lift_needle_UOS': one_hand,
+        '16_SPEECH_prompt_smash_record_UOS': one_hand,
+        '16_SPEECH_white_room_destroy_UOS': one_hand,
+        '6_SPEECH_hint': rifle,
+        '7_SPEECH_hint': hands,
+        '10_SPEECH_hint': throwing,
+        '11b_SPEECH_hint_shooting': pistol,
+        '18_SPEECH_intro_announcer_UOS': pistol,
+        '18_SPEECH_prompt_camera_UOS': camera,
+        '18_SPEECH_announcer_pistol_correction_UOS': camera,
+        '18b_SPEECH_intro_UOS': unplugging,
+        '18b_SPEECH_prompt_unplug': unplugging,
+        '18b_SPEECH_instruction_shake': shaking,
+        '18b_SPEECH_prompt_shake': shaking,
+    }
+
+
+def mobile_about(lang: str | None = None) -> str:
+    """Mobile controls guide shown in the About menu on Android."""
+    from . import i18n                                           # noqa: PLC0415
+    if i18n.is_turkish(lang):
+        return (
+            'Android Mobil Kontroller: Yürümek için alttaki Sol Ayak ve Sağ Ayak '
+            'düğmelerine sırayla dokun; ikisine birden veya Zıpla düğmesine basarak zıpla. '
+            'Üstteki Sol El ve Sağ El düğmeleriyle eşyaları kullan; ikisine birden veya '
+            'Alkış düğmesine basarak alkışla. Ortadaki alanı sola-sağa kaydırarak, Sola/Sağa '
+            'Dön düğmelerine basılı tutarak veya Ayarlar’dan Jiroskop modunu açarak dön. '
+            'Sallama için telefonu salla ya da Salla düğmesini kullan; dik/yan tutuş ve kulaklık '
+            'çıkarma düğmeleri de üst çubukta hazır bulunur.'
+        )
+    return (
+        'Android Mobile Controls: Tap Left Foot and Right Foot at the bottom alternately to walk, '
+        'or press both (or Jump) to jump. Use Left Hand and Right Hand near the top, or press both '
+        '(or Clap) to clap. Turn by swiping across the middle band, holding Turn Left / Turn Right, '
+        'or enabling Gyroscope mode in Settings. Shake the phone or tap Shake, and use the top bar '
+        'for Pause, Skip, Phone Posture, and Unplug Headphones.'
+    )

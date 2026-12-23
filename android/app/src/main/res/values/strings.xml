@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Papa Sangre II</string>
+    <string name="loading_engine">Starting 3D binaural audio engine…</string>
+    <string name="headphones_prompt">Put on headphones • Tap anywhere to continue</string>
+</resources>

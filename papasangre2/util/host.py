@@ -26,15 +26,20 @@ SAPI 5 fallback                    (VoiceOver is always present on macOS)
 
 from __future__ import annotations
 
+import os
 import platform
 import sys
 
 WINDOWS = sys.platform == 'win32'
 MAC = sys.platform == 'darwin'
-LINUX = sys.platform.startswith('linux')
+ANDROID = bool(
+    hasattr(sys, 'getandroidapilevel')
+    or os.environ.get('PS2_ANDROID') == '1'
+)
+LINUX = sys.platform.startswith('linux') and not ANDROID
 
-#: The one name the rest of the port tests against.  'windows' | 'mac' | 'other'
-PLATFORM = ('mac' if MAC else 'windows' if WINDOWS else 'other')
+#: The one name the rest of the port tests against.  'windows' | 'mac' | 'android' | 'other'
+PLATFORM = ('android' if ANDROID else 'mac' if MAC else 'windows' if WINDOWS else 'other')
 
 if PLATFORM == 'other':                                    # pragma: no cover
     import warnings
@@ -46,7 +51,6 @@ IS_FROZEN = getattr(sys, 'frozen', False)
 #: (executable under ``Contents/MacOS``).  Decided by looking, not assumed.
 IS_MAC_APP_BUNDLE = False
 if MAC and IS_FROZEN:
-    import os
     meipass = getattr(sys, '_MEIPASS', '') or ''
     exe_dir = os.path.dirname(os.path.abspath(sys.executable))
     IS_MAC_APP_BUNDLE = (os.path.basename(meipass) in ('MacOS', 'Frameworks')
@@ -55,17 +59,24 @@ if MAC and IS_FROZEN:
 #: Architecture tag for Mac file names; '' on Windows, whose names stay
 #: exactly as they have always been.
 _arch = platform.machine() or ''
-ARCH_TAG = '' if WINDOWS else ('arm64' if _arch == 'arm64' else
-                               'x86_64' if _arch == 'x86_64' else 'mac')
+ARCH_TAG = '' if WINDOWS else ('arm64' if _arch in ('arm64', 'aarch64') else
+                               'x86_64' if _arch == 'x86_64' else PLATFORM)
 
 
 def quit_hint() -> str:
     """How you leave the game, which no in-game key does on either platform."""
-    return 'Alt+F4' if WINDOWS else 'Cmd+Q'
+    if ANDROID:
+        return 'Quit'
+    if MAC:
+        return 'Cmd+Q'
+    if WINDOWS:
+        return 'Alt+F4'
+    return 'window close'
 
 
 #: How the port names itself in banners and reports.
-PORT_NAME = 'Mac' if MAC else 'Windows' if WINDOWS else PLATFORM.capitalize()
+PORT_NAME = ('Android' if ANDROID else 'Mac' if MAC else
+             'Windows' if WINDOWS else PLATFORM.capitalize())
 
 
 def mono_audio_setting() -> bool | None:
@@ -75,9 +86,13 @@ def mono_audio_setting() -> bool | None:
     (``sysaudio.mono_mix_enabled``).
     Mac:     the ``com.apple.universalaccess monoAudioEnabled`` default, read
              with ``defaults`` - no permissions needed, present since 10.9.
+    Android: provided by the Android bridge when available.
     Neither: None.
     """
     if WINDOWS:
+        from . import sysaudio                              # noqa: PLC0415
+        return sysaudio.mono_mix_enabled()
+    if ANDROID:
         from . import sysaudio                              # noqa: PLC0415
         return sysaudio.mono_mix_enabled()
     if MAC:
@@ -106,4 +121,6 @@ def mono_audio_setting() -> bool | None:
 
 def speech_backend_order() -> list[str]:
     """Which screen-reader backends to try, best first."""
+    if ANDROID:
+        return ['android', 'null']
     return ['voiceover', 'null'] if MAC else ['nvda', 'sapi', 'null']

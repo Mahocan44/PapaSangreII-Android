@@ -154,6 +154,39 @@ class VoiceOverSpeech(SpeechBackend):
         return self._vo.cancel()
 
 
+_ANDROID_SPEAK = None
+_ANDROID_CANCEL = None
+
+
+def set_android_speech(speak_fn, cancel_fn=None) -> None:
+    """Register Android TTS / TalkBack callback functions."""
+    global _ANDROID_SPEAK, _ANDROID_CANCEL
+    _ANDROID_SPEAK = speak_fn
+    _ANDROID_CANCEL = cancel_fn
+
+
+class AndroidSpeech(SpeechBackend):
+    """Android TextToSpeech / TalkBack bridge."""
+
+    name = 'android'
+
+    def __init__(self) -> None:
+        if _ANDROID_SPEAK is None:
+            raise OSError('Android speech bridge is not registered')
+
+    def speak(self, text: str, interrupt: bool = False) -> bool:
+        if _ANDROID_SPEAK is None:
+            return False
+        _ANDROID_SPEAK(str(text), bool(interrupt))
+        return True
+
+    def cancel(self) -> bool:
+        if _ANDROID_CANCEL is not None:
+            _ANDROID_CANCEL()
+            return True
+        return False
+
+
 def _find_nvda_dll() -> str | None:
     want = _NVDA_DLL_NAMES[0] if sys.maxsize > 2 ** 32 else _NVDA_DLL_NAMES[1]
     for d in _nvda_search_dirs():
@@ -166,14 +199,16 @@ def _find_nvda_dll() -> str | None:
 def create(prefer: str | None = None) -> SpeechBackend:
     """Pick the best available backend for this platform.
 
-    ``prefer`` forces one: 'voiceover', 'nvda', 'sapi' or 'null'.  The default
-    order is the platform's (``host.speech_backend_order()``): VoiceOver on
-    the Mac, NVDA then SAPI on Windows.
+    ``prefer`` forces one: 'android', 'voiceover', 'nvda', 'sapi' or 'null'.
+    The default order is the platform's (``host.speech_backend_order()``):
+    Android TTS on Android, VoiceOver on the Mac, NVDA then SAPI on Windows.
     """
     order = [prefer] if prefer else host.speech_backend_order()
     for kind in order:
         try:
-            if kind == 'voiceover':
+            if kind == 'android':
+                return AndroidSpeech()
+            elif kind == 'voiceover':
                 return VoiceOverSpeech()
             elif kind == 'nvda':
                 dll = _find_nvda_dll()

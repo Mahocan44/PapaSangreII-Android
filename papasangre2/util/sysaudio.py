@@ -24,14 +24,30 @@ SUSPECT_DEVICE_HINTS = (
 )
 
 
+_ANDROID_MONO_CHECKER = None
+
+
+def set_android_mono_checker(fn) -> None:
+    global _ANDROID_MONO_CHECKER
+    _ANDROID_MONO_CHECKER = fn
+
+
 def mono_mix_enabled() -> bool | None:
     """True/False if the OS is mixing both channels into one.
 
     Dispatches on the platform: the Windows registry on Windows (this
     function's original body, kept for the Windows build), the universal-
-    access default on the Mac.  Returns None when it cannot be determined.
+    access default on the Mac, or the Android bridge on Android.
+    Returns None when it cannot be determined.
     """
     from . import host                                       # noqa: PLC0415
+    if host.ANDROID:
+        if _ANDROID_MONO_CHECKER is not None:
+            try:
+                return bool(_ANDROID_MONO_CHECKER())
+            except Exception:                                # noqa: BLE001
+                return None
+        return None
     if host.WINDOWS:
         return _mono_mix_enabled_windows()
     if host.MAC:
@@ -92,7 +108,10 @@ def warnings_for(device_name: str) -> list[str]:
     out: list[str] = []
     mono = mono_mix_enabled()
     if mono:
-        if host.MAC:
+        if host.ANDROID:
+            from .. import i18n                              # noqa: PLC0415
+            out.append(i18n.t('mono_warning_android'))
+        elif host.MAC:
             out.append('System mono audio is switched on, which mixes both '
                        'ears together. Turn it off in System Settings, '
                        'Accessibility, Audio.')

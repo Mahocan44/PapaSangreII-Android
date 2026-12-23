@@ -136,11 +136,42 @@ _pack: Pack | None = None
 _root: str | None = None
 
 
+_open_handles: list = []
+
+
 def mount(pack: Pack | None, root: str | None) -> None:
     """Serve paths under `root` from `pack` (None, None to unmount)."""
     global _pack, _root
     _pack = pack
     _root = os.path.normcase(os.path.abspath(root)) if root else None
+
+
+def mount_file(pak_path: str, root: str) -> bool:
+    """Memory-map a standalone ``gamedata.pak`` file at ``root``."""
+    import mmap                                                  # noqa: PLC0415
+    if not os.path.isfile(pak_path):
+        return False
+    fh = open(pak_path, 'rb')
+    mm = mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ)
+    _open_handles.append((fh, mm))
+    mount(Pack(mm), root)
+    return True
+
+
+def mount_apk_slice(apk_path: str, offset: int, length: int, root: str) -> bool:
+    """Memory-map an uncompressed ``gamedata.pak`` directly inside an APK."""
+    import mmap                                                  # noqa: PLC0415
+    if not os.path.isfile(apk_path) or length <= 0:
+        return False
+    page = mmap.ALLOCATIONGRANULARITY
+    aligned = (offset // page) * page
+    delta = offset - aligned
+    fh = open(apk_path, 'rb')
+    mm = mmap.mmap(fh.fileno(), delta + length, access=mmap.ACCESS_READ, offset=aligned)
+    mv = memoryview(mm)[delta:delta + length]
+    _open_handles.append((fh, mm, mv))
+    mount(Pack(mv), root)
+    return True
 
 
 def mounted() -> bool:
@@ -156,8 +187,7 @@ def auto_mount(root: str) -> bool:
         for base in (os.path.dirname(root), os.path.dirname(sys.executable)):
             p = os.path.join(base, FILE_NAME)
             if os.path.isfile(p):
-                buf = open(p, 'rb').read()
-                break
+                return mount_file(p, root)
     if buf is None:
         return False
     mount(Pack(buf), root)

@@ -184,25 +184,26 @@ class OpenAL:
     """Loaded OpenAL Soft library plus the extension entry points we use."""
 
     def __init__(self, dll_path: str | None = None):
-        self.path = dll_path or DEFAULT_DLL
-        if not os.path.exists(self.path):
+        self.path = dll_path or paths.openal_dll()
+        is_soname = (os.sep not in self.path and '/' not in self.path)
+        if not is_soname and not os.path.exists(self.path):
             raise OpenALError(f'OpenAL Soft not found at {self.path}')
         # Make sure the library's own directory is searched for its
         # dependencies - a Windows idea (add_dll_directory), and on the Mac
         # the equivalent is telling the loader where @rpath resolves, which
         # for our dylib is its own directory.
-        lib_dir = os.path.dirname(os.path.abspath(self.path))
-        if sys.platform == 'win32' and hasattr(os, 'add_dll_directory'):
-            try:
-                os.add_dll_directory(lib_dir)
-            except OSError:
-                pass
-        elif sys.platform == 'darwin':
-            import subprocess
-            env = os.environ.get('DYLD_FALLBACK_LIBRARY_PATH', '')
-            if lib_dir not in env.split(':'):
-                os.environ['DYLD_FALLBACK_LIBRARY_PATH'] = (
-                    f'{lib_dir}:{env}' if env else lib_dir)
+        if not is_soname:
+            lib_dir = os.path.dirname(os.path.abspath(self.path))
+            if sys.platform == 'win32' and hasattr(os, 'add_dll_directory'):
+                try:
+                    os.add_dll_directory(lib_dir)
+                except OSError:
+                    pass
+            elif sys.platform == 'darwin':
+                env = os.environ.get('DYLD_FALLBACK_LIBRARY_PATH', '')
+                if lib_dir not in env.split(':'):
+                    os.environ['DYLD_FALLBACK_LIBRARY_PATH'] = (
+                        f'{lib_dir}:{env}' if env else lib_dir)
         self.lib = ctypes.CDLL(self.path)
         self._declare()
         self._efx: dict[str, ctypes._CFuncPtr] = {}
