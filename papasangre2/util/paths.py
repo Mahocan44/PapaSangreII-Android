@@ -14,9 +14,27 @@ import tempfile
 
 FROZEN = getattr(sys, 'frozen', False)
 
+_ANDROID_RESOURCE_ROOT: str | None = None
+_ANDROID_WRITABLE_ROOT: str | None = None
+_ANDROID_NATIVE_LIB_DIR: str | None = None
+
+
+def configure_android(resource_dir: str, writable_dir: str,
+                      native_lib_dir: str = '') -> None:
+    """Configure runtime directories when embedded in an Android APK."""
+    global _ANDROID_RESOURCE_ROOT, _ANDROID_WRITABLE_ROOT, _ANDROID_NATIVE_LIB_DIR
+    _ANDROID_RESOURCE_ROOT = resource_dir
+    _ANDROID_WRITABLE_ROOT = writable_dir
+    _ANDROID_NATIVE_LIB_DIR = native_lib_dir or None
+
 
 def resource_root() -> str:
     """Directory holding bundled data files."""
+    if _ANDROID_RESOURCE_ROOT:
+        return _ANDROID_RESOURCE_ROOT
+    env_res = os.environ.get('PS2_RESOURCE_ROOT')
+    if env_res:
+        return env_res
     if FROZEN:
         return getattr(sys, '_MEIPASS', os.path.dirname(sys.executable))
     return os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -33,6 +51,13 @@ def writable_root() -> str:
     application-support directory, which is where Mac apps keep per-user
     state.  Windows keeps the exact behaviour it has always had.
     """
+    if _ANDROID_WRITABLE_ROOT:
+        os.makedirs(_ANDROID_WRITABLE_ROOT, exist_ok=True)
+        return _ANDROID_WRITABLE_ROOT
+    env_wr = os.environ.get('PS2_WRITABLE_ROOT')
+    if env_wr:
+        os.makedirs(env_wr, exist_ok=True)
+        return env_wr
     if FROZEN:
         from . import host                                   # noqa: PLC0415
         if host.MAC:
@@ -102,9 +127,19 @@ def openal_dll() -> str:
     frozen root first (PyInstaller's ``--add-binary`` puts it there), then the
     source-tree vendor directory.  The Mac carries the same OpenAL Soft built
     as ``libopenal.dylib`` in ``vendor/openal-mac``, with the same order of
-    preference.
+    preference.  Android loads ``libopenal.so`` from the APK's native lib dir.
     """
     from . import host                                       # noqa: PLC0415
+    if host.ANDROID or _ANDROID_NATIVE_LIB_DIR or os.environ.get('PS2_NATIVE_LIB_DIR'):
+        native_dir = _ANDROID_NATIVE_LIB_DIR or os.environ.get('PS2_NATIVE_LIB_DIR', '')
+        candidates = []
+        if native_dir:
+            candidates.append(os.path.join(native_dir, 'libopenal.so'))
+        candidates.append(resource('libopenal.so'))
+        for candidate in candidates:
+            if os.path.exists(candidate):
+                return candidate
+        return 'libopenal.so'
     if host.MAC:
         for candidate in (resource('libopenal.dylib'),
                           resource('vendor', 'openal-mac',
@@ -150,6 +185,11 @@ def config_path() -> str:
     So it is written into the system temp directory, where it does the job
     OpenAL needs and is not presented to anyone as a knob to turn.
     """
+    from . import host                                       # noqa: PLC0415
+    if host.ANDROID or _ANDROID_WRITABLE_ROOT:
+        d = os.path.join(writable_root(), 'openal')
+        os.makedirs(d, exist_ok=True)
+        return os.path.join(d, 'alsoft.ini')
     d = os.path.join(tempfile.gettempdir(), 'papasangre2')
     try:
         os.makedirs(d, exist_ok=True)
@@ -168,8 +208,11 @@ def game_bundle() -> str:
     as if it were ``gamedata/``; an older build carried the loose files there;
     from source it is the extraction in ``reference/``.
     """
-    if FROZEN:
-        from ..assets import pack                                # noqa: PLC0415
+    from . import host                                       # noqa: PLC0415
+    from ..assets import pack                                # noqa: PLC0415
+    if pack.mounted():
+        return resource('gamedata')
+    if FROZEN or host.ANDROID or _ANDROID_RESOURCE_ROOT:
         if pack.auto_mount(resource('gamedata')):
             return resource('gamedata')
     for base in (resource('gamedata'), resource('reference', 'Payload', BUNDLE_NAME)):

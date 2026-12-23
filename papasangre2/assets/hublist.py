@@ -61,11 +61,13 @@ class LevelEntry:
             return False
         return bool(progress.is_level_unlocked(self.file_name))
 
-    def spoken(self, progress=None) -> str:
+    def spoken(self, progress=None, lang: str | None = None) -> str:
         """Exactly the two formats in AccessibleAllLevelsViewController."""
+        from .. import i18n                                      # noqa: PLC0415
+        name = i18n.level_title(self.file_name, self.alt_name, lang=lang)
         if self.is_unlocked(progress):
-            return f'Play Level {self.position}: {self.alt_name}'
-        return f'Level {self.position}: {self.alt_name}; locked'
+            return i18n.t('level_unlocked', lang=lang, position=self.position, name=name)
+        return i18n.t('level_locked', lang=lang, position=self.position, name=name)
 
     def __repr__(self) -> str:
         return f'<LevelEntry {self.position} {self.file_name} {self.alt_name!r}>'

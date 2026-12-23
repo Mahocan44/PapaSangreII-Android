@@ -7,13 +7,30 @@ bit-identical to the FFmpeg command line decoder.
 
 from __future__ import annotations
 
+import io
 import os
+import wave
 from dataclasses import dataclass
+from typing import Callable
 
-import av
 import numpy as np
 
 from ..assets import pack
+
+#: Optional platform decoder callback: ``(raw_bytes, path) -> (pcm_bytes, sample_rate, channels)``
+_ANDROID_DECODER: Callable[[bytes, str], tuple[bytes, int, int]] | None = None
+#: Optional platform duration probe: ``(raw_bytes, path) -> float``
+_ANDROID_PROBER: Callable[[bytes, str], float] | None = None
+
+
+def set_android_decoder(
+    decoder: Callable[[bytes, str], tuple[bytes, int, int]] | None,
+    prober: Callable[[bytes, str], float] | None = None,
+) -> None:
+    """Register Android MediaCodec audio decoder so PyAV/FFmpeg is not needed."""
+    global _ANDROID_DECODER, _ANDROID_PROBER
+    _ANDROID_DECODER = decoder
+    _ANDROID_PROBER = prober
 
 
 @dataclass
@@ -62,12 +79,57 @@ def to_mono(pcm: Pcm, policy: str = 'average') -> Pcm:
     return Pcm(np.ascontiguousarray(out), pcm.sample_rate)
 
 
+def _decode_wav_bytes(raw: bytes) -> Pcm | None:
+    """Fast pure-Python decoder for standard 16-bit PCM WAV files."""
+    if len(raw) < 12 or raw[:4] != b'RIFF' or raw[8:12] != b'WAVE':
+        return None
+    try:
+        with wave.open(io.BytesIO(raw), 'rb') as wf:
+            nch = wf.getnchannels()
+            width = wf.getsampwidth()
+            rate = wf.getframerate()
+            frames = wf.readframes(wf.getnframes())
+    except wave.Error:
+        return None
+    if width == 2:
+        flat = np.frombuffer(frames, dtype='<i2').copy()
+    elif width == 1:
+        u8 = np.frombuffer(frames, dtype=np.uint8).astype(np.int16)
+        flat = (u8 - 128) * 256
+    else:
+        return None
+    if flat.size % nch:
+        flat = flat[:flat.size - (flat.size % nch)]
+    return Pcm(flat.reshape(-1, nch), rate)
+
+
 def decode(path: str, mono: bool = False, mono_policy: str = 'average') -> Pcm:
-    """Decode any file the bundled FFmpeg understands to interleaved int16.
+    """Decode any supported audio asset to interleaved int16.
 
     Set ``mono`` for sounds that will be spatialised.  A path inside the
     game data pack is decrypted into memory and decoded from there.
     """
+    if _ANDROID_DECODER is not None:
+        raw = pack.read_bytes(path)
+        pcm = _decode_wav_bytes(raw)
+        if pcm is None:
+            pcm_bytes, rate, nch = _ANDROID_DECODER(raw, path)
+            flat = np.frombuffer(bytes(pcm_bytes), dtype='<i2').copy()
+            nch = max(1, int(nch))
+            if flat.size % nch:
+                flat = flat[:flat.size - (flat.size % nch)]
+            pcm = Pcm(flat.reshape(-1, nch), int(rate))
+        return to_mono(pcm, mono_policy) if mono else pcm
+
+    try:
+        import av                                                # noqa: PLC0415
+    except ImportError:
+        raw = pack.read_bytes(path)
+        pcm = _decode_wav_bytes(raw)
+        if pcm is not None:
+            return to_mono(pcm, mono_policy) if mono else pcm
+        raise
+
     container = av.open(pack.open_binary(path))
     try:
         stream = container.streams.audio[0]
@@ -95,6 +157,15 @@ def decode(path: str, mono: bool = False, mono_policy: str = 'average') -> Pcm:
 
 
 def probe_duration(path: str) -> float:
+    if _ANDROID_PROBER is not None:
+        raw = pack.read_bytes(path)
+        wav = _decode_wav_bytes(raw)
+        if wav is not None:
+            return wav.duration
+        return float(_ANDROID_PROBER(raw, path))
+    if _ANDROID_DECODER is not None:
+        return decode(path).duration
+    import av                                                    # noqa: PLC0415
     container = av.open(pack.open_binary(path))
     try:
         s = container.streams.audio[0]

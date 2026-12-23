@@ -1,0 +1,2 @@
+-keep class com.mahocan44.papasangre2.** { *; }
+-keep class com.chaquo.python.** { *; }

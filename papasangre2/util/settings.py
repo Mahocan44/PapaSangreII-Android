@@ -45,13 +45,20 @@ DEFAULTS = {
     # happened).
     'checkUpdates': True,
     'lastVersion': '',
+    # Android & localization additions:
+    'language': '',
+    'turnMode': 'swipe',
+    'haptics': True,
 }
+
+#: Mobile turning modes offered in Settings on Android.
+TURN_MODES: tuple[str, ...] = ('swipe', 'gyro', 'both', 'buttons')
 
 #: The on/off settings; everything else is a number with a range.
 TOGGLES = ('blindIntro', 'skipPing', 'skipExplanation', 'pcInstructions', 'shakeWhoosh',
-           'checkUpdates')
+           'checkUpdates', 'haptics')
 #: Settings that are words.
-STRINGS = ('lastVersion',)
+STRINGS = ('lastVersion', 'language', 'turnMode')
 
 _RANGES = {
     'turnRateDegreesPerSecond': (MIN_TURN_RATE, MAX_TURN_RATE),
@@ -102,7 +109,12 @@ class Settings:
     def set(self, key: str, value, save: bool = True):
         if key in STRINGS:
             v = '' if value is None else str(value)
+            if key == 'turnMode' and v not in TURN_MODES:
+                v = 'swipe'
             self.values[key] = v
+            if key == 'language' and v:
+                from .. import i18n                              # noqa: PLC0415
+                i18n.set_language(v)
             if save:
                 self.save()
             return v
@@ -168,6 +180,28 @@ class Settings:
     @property
     def check_updates(self) -> bool:
         return self.get('checkUpdates')
+
+    @property
+    def language(self) -> str:
+        from .. import i18n                                      # noqa: PLC0415
+        stored = self.get('language')
+        return stored if stored in i18n.SUPPORTED_LANGUAGES else i18n.default_language()
+
+    @language.setter
+    def language(self, v: str) -> None:
+        self.set('language', v)
+
+    @property
+    def turn_mode(self) -> str:
+        return self.get('turnMode') or 'swipe'
+
+    @turn_mode.setter
+    def turn_mode(self, v: str) -> None:
+        self.set('turnMode', v)
+
+    @property
+    def haptics(self) -> bool:
+        return self.get('haptics')
 
     def __repr__(self) -> str:
         return f'<Settings turn {self.turn_rate:.0f} deg/s>'

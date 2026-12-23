@@ -32,8 +32,10 @@ with Enter or A, and leave with Escape or B; left and right change a setting.
 
 from __future__ import annotations
 
+from .. import i18n
 from ..assets.hublist import load_hub_list
-from ..util.settings import MAX_TURN_RATE, MIN_TURN_RATE
+from ..util import host
+from ..util.settings import MAX_TURN_RATE, MIN_TURN_RATE, TURN_MODES
 
 
 #: Actions whose button plays ``back_button`` in the original (Main Menu,
@@ -81,7 +83,7 @@ class Menu:
         #: What Escape does: the row it stands for (default: a Back with the
         #: back sound), or nothing at all when not ``cancellable``.
         self.cancellable = cancellable
-        self.cancel = cancel if cancel is not None else MenuItem('Back', 'back')
+        self.cancel = cancel if cancel is not None else MenuItem(i18n.t('back'), 'back')
 
     @property
     def current(self) -> MenuItem | None:
@@ -98,7 +100,7 @@ class Menu:
     def speak_current(self) -> str:
         item = self.current
         if item is None:
-            return f'{self.title}. Empty.'
+            return i18n.t('empty', title=self.title)
         return item.label
 
     def announce(self) -> str:
@@ -115,7 +117,7 @@ class Menu:
             return None
         if not item.enabled:
             return ('blocked', item)
-        if item.adjust is not None and item.action == 'toggle':
+        if item.adjust is not None and item.action in ('toggle', 'cycle'):
             item.label = item.adjust(+1)
             return ('toggled', item)
         return (item.action, item.value)
@@ -130,95 +132,160 @@ class Menu:
 
 
 # ---------------------------------------------------------------- builders
-def main_menu(progress=None, first_level: str = 'ps2_Intro', titles=None) -> Menu:
+def main_menu(progress=None, first_level: str = 'ps2_Intro', titles=None,
+              mobile: bool | None = None, lang: str | None = None) -> Menu:
+    if mobile is None:
+        mobile = host.ANDROID
     titles = titles or {}
     last = progress.last_unlocked_level if progress is not None else first_level
     started = bool(progress is not None and progress.values.get('lastLevelUnlocked'))
-    resume = (f'Continue, {titles.get(last, last)}' if started else 'Start the game')
-    return Menu('Papa Sangre II', [
+    if started:
+        raw_title = titles.get(last, last)
+        loc_title = i18n.level_title(last, raw_title, lang=lang)
+        resume = i18n.t('continue_level', lang=lang, title=loc_title)
+    else:
+        resume = i18n.t('start_game', lang=lang)
+    items = [
         MenuItem(resume, 'continue', last if started else first_level),
-        MenuItem('Select Level', 'levels'),
-        MenuItem('Settings', 'settings'),
-        MenuItem('Achievements', 'achievements'),
-        MenuItem('About', 'about'),
-        MenuItem('Check for updates', 'updates'),
-        MenuItem('Quit', 'quit'),
-    ], cancellable=False)             # nothing to go back to
+        MenuItem(i18n.t('select_level', lang=lang), 'levels'),
+    ]
+    if mobile:
+        items.append(MenuItem(i18n.t('how_to_play', lang=lang), 'guide'))
+    items.extend([
+        MenuItem(i18n.t('settings', lang=lang), 'settings'),
+        MenuItem(i18n.t('achievements', lang=lang), 'achievements'),
+        MenuItem(i18n.t('about', lang=lang), 'about'),
+    ])
+    if not mobile:
+        items.append(MenuItem(i18n.t('check_updates', lang=lang), 'updates'))
+    items.append(MenuItem(i18n.t('quit', lang=lang), 'quit'))
+    return Menu('Papa Sangre II', items, cancellable=False)
 
 
-def level_menu(bundle_dir: str, progress=None) -> Menu:
+def level_menu(bundle_dir: str, progress=None, lang: str | None = None) -> Menu:
     """`AccessibleAllLevelsViewController`: the hub list, then Main menu."""
     items = []
     for entry in load_hub_list(bundle_dir):
         # `tableView:didSelectRowAtIndexPath:` posts the launch and plays no
         # UI sound (start_level_button belongs to the sighted hub selector).
         # REQUESTED (the tester, 2026-09-26): the click, as every other button.
-        items.append(MenuItem(entry.spoken(progress), 'play', entry.file_name,
+        items.append(MenuItem(entry.spoken(progress, lang=lang), 'play', entry.file_name,
                               enabled=entry.is_unlocked(progress), sound='click_button'))
-    items.append(MenuItem('Main menu', 'back'))
-    return Menu('Select Level', items)
+    items.append(MenuItem(i18n.t('main_menu_lower', lang=lang), 'back'))
+    return Menu(i18n.t('select_level', lang=lang), items)
 
 
-def _onoff(v: bool) -> str:
-    return 'on' if v else 'off'
+def _onoff(v: bool, lang: str | None = None) -> str:
+    return i18n.onoff(v, lang=lang)
 
 
-def settings_menu(settings, engine=None) -> Menu:
+def settings_menu(settings, engine=None, mobile: bool | None = None,
+                  lang: str | None = None) -> Menu:
     """Settings.  Left and right change the row you are on; Enter flips a switch."""
+    if mobile is None:
+        mobile = host.ANDROID
+
+    def cur_lang() -> str:
+        return lang or settings.language
 
     def volume_label() -> str:
+        l = cur_lang()
         if engine is None:
-            return 'Sound volume, unavailable'
-        return f'Sound volume, {engine.master_volume_db:+.0f} decibels'
+            return i18n.t('setting_volume_unavail', lang=l)
+        return i18n.t('setting_volume', lang=l, db=engine.master_volume_db)
 
     def turn_label() -> str:
-        return f'Turning speed, {settings.turn_rate:.0f} degrees per second'
+        return i18n.t('setting_turn', lang=cur_lang(), rate=settings.turn_rate)
 
     def adjust_volume(delta: float) -> str:
+        l = cur_lang()
         if engine is None:
             return volume_label()
         before = engine.master_volume_db
         engine.adjust_master_volume(2.0 * delta)
         if abs(engine.master_volume_db - before) < 0.01:
-            return volume_label() + (', maximum' if delta > 0 else ', minimum')
+            suffix = i18n.t('setting_volume_max' if delta > 0 else 'setting_volume_min', lang=l)
+            return volume_label() + suffix
         return volume_label()
 
     def adjust_turn(delta: float) -> str:
+        l = cur_lang()
         settings.adjust('turnRateDegreesPerSecond', 15.0 * delta)
         if settings.turn_rate <= MIN_TURN_RATE:
-            return turn_label() + ', slowest'
+            return turn_label() + i18n.t('setting_turn_slowest', lang=l)
         if settings.turn_rate >= MAX_TURN_RATE:
-            return turn_label() + ', fastest'
+            return turn_label() + i18n.t('setting_turn_fastest', lang=l)
         return turn_label()
 
-    def switch(key: str, label: str):
+    def lang_label() -> str:
+        l = cur_lang()
+        return i18n.t('setting_language', lang=l, value=i18n.language_name(l, lang=l))
+
+    def cycle_lang(delta: float) -> str:
+        nonlocal lang
+        codes = i18n.SUPPORTED_LANGUAGES
+        idx = codes.index(cur_lang()) if cur_lang() in codes else 0
+        nxt = codes[(idx + (1 if delta >= 0 else -1)) % len(codes)]
+        settings.language = nxt
+        if lang is not None:
+            lang = nxt
+        return lang_label()
+
+    def turn_mode_text() -> str:
+        l = cur_lang()
+        return i18n.t('setting_turn_mode', lang=l,
+                      mode=i18n.turn_mode_label(settings.turn_mode, lang=l))
+
+    def cycle_turn_mode(delta: float) -> str:
+        idx = TURN_MODES.index(settings.turn_mode) if settings.turn_mode in TURN_MODES else 0
+        nxt = TURN_MODES[(idx + (1 if delta >= 0 else -1)) % len(TURN_MODES)]
+        settings.turn_mode = nxt
+        return turn_mode_text()
+
+    def switch(key: str, label_key: str):
         def text() -> str:
-            return f'{label}, {_onoff(settings.get(key))}'
+            l = cur_lang()
+            return f"{i18n.t(label_key, lang=l)}, {_onoff(settings.get(key), lang=l)}"
 
         def flip(_delta: float) -> str:
             settings.toggle(key)
             return text()
         return text, flip
 
-    blind_t, blind_f = switch('blindIntro', 'Blind intro')
-    ping_t, ping_f = switch('skipPing', 'Skip ping')
-    expl_t, expl_f = switch('skipExplanation', 'Skip explanation')
-    pc_t, pc_f = switch('pcInstructions', 'PC instructions')
-    wh_t, wh_f = switch('shakeWhoosh', 'Shake sound')
-    up_t, up_f = switch('checkUpdates', 'Check for updates at start')
-    return Menu('Settings', [
+    blind_t, blind_f = switch('blindIntro', 'setting_blind_intro')
+    ping_t, ping_f = switch('skipPing', 'setting_skip_ping')
+    expl_t, expl_f = switch('skipExplanation', 'setting_skip_explanation')
+    instr_key = 'setting_mobile_instructions' if mobile else 'setting_pc_instructions'
+    pc_t, pc_f = switch('pcInstructions', instr_key)
+    wh_t, wh_f = switch('shakeWhoosh', 'setting_shake_whoosh')
+    up_t, up_f = switch('checkUpdates', 'setting_check_updates')
+    hap_t, hap_f = switch('haptics', 'setting_haptics')
+
+    items = [
         MenuItem(volume_label(), 'adjust', adjust=adjust_volume),
         MenuItem(turn_label(), 'adjust', adjust=adjust_turn),
+    ]
+    if mobile:
+        items.append(MenuItem(lang_label(), 'cycle', 'language', adjust=cycle_lang))
+        items.append(MenuItem(turn_mode_text(), 'cycle', 'turnMode', adjust=cycle_turn_mode))
+        items.append(MenuItem(hap_t(), 'toggle', adjust=hap_f))
+    items.extend([
         MenuItem(blind_t(), 'toggle', adjust=blind_f),
         MenuItem(ping_t(), 'toggle', adjust=ping_f),
         MenuItem(expl_t(), 'toggle', adjust=expl_f),
         MenuItem(pc_t(), 'toggle', adjust=pc_f),
         MenuItem(wh_t(), 'toggle', adjust=wh_f),
-        MenuItem(up_t(), 'toggle', adjust=up_f),
-        MenuItem('Keys', 'keys'),
-        MenuItem('Controller buttons', 'buttons'),
-        MenuItem('Back', 'back'),
     ])
+    if not mobile:
+        items.extend([
+            MenuItem(up_t(), 'toggle', adjust=up_f),
+            MenuItem(lang_label(), 'cycle', 'language', adjust=cycle_lang),
+            MenuItem(i18n.t('setting_keys', lang=cur_lang()), 'keys'),
+            MenuItem(i18n.t('setting_buttons', lang=cur_lang()), 'buttons'),
+        ])
+    items.append(MenuItem(i18n.t('back', lang=cur_lang()), 'back'))
+    return Menu(i18n.t('settings', lang=cur_lang()), items,
+                cancel=MenuItem(i18n.t('back', lang=cur_lang()), 'back'))
 
 
 #: What the key menu offers, in the order it reads them out.  Clapping and
@@ -248,15 +315,25 @@ REBINDABLE = (
 )
 
 
-def keys_menu(keymap) -> Menu:
+def _rebind_label(action: str, default: str, lang: str | None = None) -> str:
+    if i18n.is_turkish(lang):
+        return i18n.REBINDABLE_TR.get(action, default)
+    return default
+
+
+def keys_menu(keymap, lang: str | None = None) -> Menu:
     items = []
+    tr = i18n.is_turkish(lang)
     for action, label in REBINDABLE:
         keys = keymap.keys_for(action)
-        said = ' or '.join(keys) if keys else 'unbound'
-        items.append(MenuItem(f'{label}: {said}', 'rebind', action))
-    items.append(MenuItem('Restore all keys to their defaults', 'reset_keys'))
-    items.append(MenuItem('Back', 'back'))
-    return Menu('Keys', items)
+        sep = ' veya ' if tr else ' or '
+        said = sep.join(keys) if keys else ('atanmamış' if tr else 'unbound')
+        items.append(MenuItem(f'{_rebind_label(action, label, lang)}: {said}', 'rebind', action))
+    items.append(MenuItem(
+        'Tüm tuşları varsayılana sıfırla' if tr else 'Restore all keys to their defaults',
+        'reset_keys'))
+    items.append(MenuItem(i18n.t('back', lang=lang), 'back'))
+    return Menu(i18n.t('setting_keys', lang=lang), items)
 
 
 #: The pad's list: everything, turning included.  The left stick always turns;
@@ -265,29 +342,51 @@ def keys_menu(keymap) -> Menu:
 PAD_REBINDABLE = REBINDABLE
 
 
-def pad_menu(padmap) -> Menu:
+def pad_menu(padmap, lang: str | None = None) -> Menu:
     items = []
+    tr = i18n.is_turkish(lang)
     for action, label in PAD_REBINDABLE:
-        items.append(MenuItem(f'{label}: {padmap.describe(action)}',
+        items.append(MenuItem(f'{_rebind_label(action, label, lang)}: {padmap.describe(action)}',
                               'rebind_button', action))
-    items.append(MenuItem('Restore all buttons to their defaults', 'reset_buttons'))
-    items.append(MenuItem('Back', 'back'))
-    return Menu('Controller buttons', items)
+    items.append(MenuItem(
+        'Tüm düğmeleri varsayılana sıfırla' if tr else 'Restore all buttons to their defaults',
+        'reset_buttons'))
+    items.append(MenuItem(i18n.t('back', lang=lang), 'back'))
+    return Menu(i18n.t('setting_buttons', lang=lang), items)
 
 
-def pause_menu(objective: str = '') -> Menu:
+def pause_menu(objective: str = '', mobile: bool | None = None,
+               lang: str | None = None) -> Menu:
     """The pause screen: the objective, then its four buttons, then Quit."""
-    return Menu('Pause', [
-        MenuItem('Continue game', 'resume'),
-        MenuItem('Restart Level', 'restart'),
-        MenuItem('Settings', 'settings'),
-        MenuItem('Quit game', 'main'),
-        MenuItem('Quit to Windows', 'quit'),
-    ], intro=objective, cancel=MenuItem('Continue game', 'resume'))  # Escape = resumeGame:
+    if mobile is None:
+        mobile = host.ANDROID
+    cont = i18n.t('continue_game', lang=lang)
+    quit_label = i18n.t('quit_app' if mobile else 'quit_to_os', lang=lang)
+    items = [
+        MenuItem(cont, 'resume'),
+        MenuItem(i18n.t('restart_level', lang=lang), 'restart'),
+    ]
+    if mobile:
+        items.append(MenuItem(i18n.t('how_to_play', lang=lang), 'guide'))
+    items.extend([
+        MenuItem(i18n.t('settings', lang=lang), 'settings'),
+        MenuItem(i18n.t('quit_game', lang=lang), 'main'),
+        MenuItem(quit_label, 'quit'),
+    ])
+    return Menu(i18n.t('pause_title', lang=lang), items,
+                intro=objective, cancel=MenuItem(cont, 'resume'))  # Escape = resumeGame:
+
+
+def guide_menu(lang: str | None = None) -> Menu:
+    """Interactive spoken How-to-Play guide for mobile players."""
+    items = [MenuItem(row, 'info', sound=None) for row in i18n.guide_rows(lang=lang)]
+    items.append(MenuItem(i18n.t('back', lang=lang), 'back'))
+    return Menu(i18n.t('how_to_play', lang=lang), items,
+                cancel=MenuItem(i18n.t('back', lang=lang), 'back'))
 
 
 def level_complete_menu(next_level: str | None, success_text: str = '',
-                        achievement: str = '') -> Menu:
+                        achievement: str = '', lang: str | None = None) -> Menu:
     """The win screen: the success text, any achievement, then the choices.
 
     The achievement is also a row (REQUESTED, 2026-09-24), after Continue, so
@@ -297,17 +396,17 @@ def level_complete_menu(next_level: str | None, success_text: str = '',
     """
     items = []
     if next_level:
-        items.append(MenuItem('Continue', 'next', next_level))
+        items.append(MenuItem(i18n.t('continue_btn', lang=lang), 'next', next_level))
     if achievement:
         items.append(MenuItem(achievement, 'info', sound=None))
     # `-[PGEWinViewController playAgainButtonTouched:]` plays no UI sound
     # (the lose screen's does).
-    items.append(MenuItem('Play this again', 'replay', sound=None))
-    items.append(MenuItem('Select Level', 'levels'))
-    items.append(MenuItem('Main Menu', 'main'))
-    items.append(MenuItem('Quit', 'quit'))
+    items.append(MenuItem(i18n.t('play_again', lang=lang), 'replay', sound=None))
+    items.append(MenuItem(i18n.t('select_level', lang=lang), 'levels'))
+    items.append(MenuItem(i18n.t('main_menu', lang=lang), 'main'))
+    items.append(MenuItem(i18n.t('quit', lang=lang), 'quit'))
     intro = ' '.join(t for t in (success_text, achievement) if t)
-    return Menu('Level complete', items, intro=intro)
+    return Menu(i18n.t('level_complete', lang=lang), items, intro=intro)
 
 
 #: The achievements Game Center kept and the game never names (their titles
@@ -328,25 +427,29 @@ def one_line(text: str) -> str:
     return ' '.join(str(text).split())
 
 
-def achievement_text(entry, progress) -> str:
+def achievement_text(entry, progress, lang: str | None = None) -> str:
     """`-[PGEWinViewController initAchievementView]` (0x100061fc0): the level's
     achievement title, its badge on or off, and the achieved or the
     unachieved description (the game's own words for each)."""
-    ach = getattr(entry, 'achievement', None) or {}
-    ident = str(ach.get('id', ''))
+    raw_ach = getattr(entry, 'achievement', None) or {}
+    ident = str(raw_ach.get('id', ''))
     if not ident:
         return ''
+    ach = i18n.level_achievement_info(getattr(entry, 'file_name', ''), raw_ach, lang=lang)
     done = bool(progress is not None and progress.achievement_completed(ident))
     desc = ach.get('achievedDescription' if done else 'unachievedDescription', '')
-    state = 'achieved' if done else 'not achieved'
-    return one_line(f"Achievement: {ach.get('title', ident)}, {state}. {desc}")
+    state = i18n.t('achieved' if done else 'not_achieved', lang=lang)
+    return one_line(i18n.t('achievement_line', lang=lang,
+                           title=ach.get('title', ident), state=state, desc=desc))
 
 
-def game_center_help(ident: str, entries) -> str:
+def game_center_help(ident: str, entries, lang: str | None = None) -> str:
     """REQUESTED (2026-09-26): how a Game Center achievement is earned, in a
     player's words, from what the port recovered of the original's rules
     (save/achievements.py, save/progress.py, core/game.py).  Levels are named
     by their number and title in the level list."""
+    if i18n.is_turkish(lang):
+        return i18n.game_center_help_tr(ident, entries)
     from ..save.achievements import LEVEL_CHECKS   # noqa: PLC0415
     number = {e.file_name: i for i, e in enumerate(entries, 1)}
     title = {e.file_name: one_line(e.title) for e in entries}
@@ -389,31 +492,34 @@ def game_center_help(ident: str, entries) -> str:
     return ''
 
 
-def achievements_menu(entries, progress) -> Menu:
+def achievements_menu(entries, progress, lang: str | None = None) -> Menu:
     """REQUESTED (decision 4): the achievements, spoken.  The level ones by
     their titles and descriptions from the hub list; the Game Center ones by
     a name made from the identifier, with the percentage the game last
     reported - and Enter on one says how it is earned (REQUESTED, 2026-09-26)."""
     items = []
     for e in entries:
-        ach = getattr(e, 'achievement', None) or {}
-        ident = str(ach.get('id', ''))
+        raw_ach = getattr(e, 'achievement', None) or {}
+        ident = str(raw_ach.get('id', ''))
         if not ident:
             continue
+        ach = i18n.level_achievement_info(getattr(e, 'file_name', ''), raw_ach, lang=lang)
         done = bool(progress is not None and progress.achievement_completed(ident))
         desc = ach.get('achievedDescription' if done else 'unachievedDescription', '')
-        state = 'achieved' if done else 'not achieved'
+        state = i18n.t('achieved' if done else 'not_achieved', lang=lang)
         items.append(MenuItem(one_line(f"{ach.get('title', ident)}, {state}. {desc}"),
                               'info', sound=None))
     for ident in GAME_CENTER_ONLY:
         pct = progress.game_center_percent(ident) if progress is not None else 0.0
         # rounded down: 498 kills is 99.6, and "not achieved, 100 percent"
         # read as a contradiction (a player's report, 2026-09-27)
-        state = 'achieved' if pct >= 100.0 else f'not achieved, {int(pct)} percent'
-        items.append(MenuItem(f'{GAME_CENTER_NAMES[ident]}, {state}', 'explain',
-                              game_center_help(ident, entries), sound=None))
-    items.append(MenuItem('Main menu', 'back'))
-    return Menu('Achievements', items)
+        state = (i18n.t('achieved', lang=lang) if pct >= 100.0
+                 else i18n.t('not_achieved_pct', lang=lang, pct=int(pct)))
+        name = i18n.game_center_name(ident, GAME_CENTER_NAMES[ident], lang=lang)
+        items.append(MenuItem(f'{name}, {state}', 'explain',
+                              game_center_help(ident, entries, lang=lang), sound=None))
+    items.append(MenuItem(i18n.t('main_menu_lower', lang=lang), 'back'))
+    return Menu(i18n.t('achievements', lang=lang), items)
 
 
 def about_rows(text: str) -> list[str]:
@@ -432,57 +538,64 @@ def about_rows(text: str) -> list[str]:
     return rows
 
 
-def about_menu(texts, pc_note: str = '', version: str = '') -> Menu:
+def about_menu(texts, pc_note: str = '', version: str = '',
+               lang: str | None = None) -> Menu:
     """`CreditsViewController`, read a row at a time (REQUESTED, the tester,
     2026-09-26 - read through in one go, the credits were a jumble): the
     headphones notice, the credits, the PC word, then Main Menu.  The port's
     version comes first when given."""
     items = []
     if version:
-        items.append(MenuItem(f'Version {version}', 'info', sound=None))
-    for t in texts:
-        items.extend(MenuItem(r, 'info', sound=None) for r in about_rows(t))
-    if pc_note:
+        items.append(MenuItem(i18n.t('version', lang=lang, version=version), 'info', sound=None))
+    if i18n.is_turkish(lang):
+        items.append(MenuItem(i18n.t('headphones_notice', lang=lang), 'info', sound=None))
+    if pc_note and i18n.is_turkish(lang):
         items.append(MenuItem(one_line(pc_note), 'info', sound=None))
-    items.append(MenuItem('Main Menu', 'back'))
-    return Menu('About', items)
+    for t_item in texts:
+        items.extend(MenuItem(r, 'info', sound=None) for r in about_rows(t_item))
+    if pc_note and not i18n.is_turkish(lang):
+        items.append(MenuItem(one_line(pc_note), 'info', sound=None))
+    items.append(MenuItem(i18n.t('main_menu', lang=lang), 'back'))
+    return Menu(i18n.t('about', lang=lang), items)
 
 
-def update_offer_menu(message: str) -> Menu:
+def update_offer_menu(message: str, lang: str | None = None) -> Menu:
     """PORT ADDITION: a newer version is on GitHub.  Two choices and no more
     (the owner, 2026-09-26): Update now downloads it and restarts into it with
     nothing further to answer; Not now (and Escape) asks again next start."""
-    return Menu('Update available', [
-        MenuItem('Update now', 'yes'),
-        MenuItem('Not now', 'no', sound='back_button'),
-    ], intro=message, cancel=MenuItem('Not now', 'no'))
+    not_now = i18n.t('not_now', lang=lang)
+    return Menu(i18n.t('update_available', lang=lang), [
+        MenuItem(i18n.t('update_now', lang=lang), 'yes'),
+        MenuItem(not_now, 'no', sound='back_button'),
+    ], intro=message, cancel=MenuItem(not_now, 'no'))
 
 
-def update_ready_menu(message: str) -> Menu:
+def update_ready_menu(message: str, lang: str | None = None) -> Menu:
     """PORT ADDITION: an update downloaded earlier and not yet put in (the game
     closed before it could restart).  The same two choices."""
-    return Menu('Update ready', [
-        MenuItem('Update now', 'restart'),
-        MenuItem('Not now', 'later', sound='back_button'),
-    ], intro=message, cancel=MenuItem('Not now', 'later'))
+    not_now = i18n.t('not_now', lang=lang)
+    return Menu(i18n.t('update_ready', lang=lang), [
+        MenuItem(i18n.t('update_now', lang=lang), 'restart'),
+        MenuItem(not_now, 'later', sound='back_button'),
+    ], intro=message, cancel=MenuItem(not_now, 'later'))
 
 
-def adios_menu() -> Menu:
+def adios_menu(lang: str | None = None) -> Menu:
     """`PGEAdiosViewController` - the end of the game (ps2_18b).  Its nib is the
     end-game sky, clouds and one button, Main Menu (`quitButtonTouched:`, the
     back sound); the port's Quit follows it, as on the other screens.  The
     screen has no words of its own: its spoken title is the port's."""
-    return Menu('The end', [
-        MenuItem('Main Menu', 'main'),
-        MenuItem('Quit', 'quit'),
+    return Menu(i18n.t('the_end', lang=lang), [
+        MenuItem(i18n.t('main_menu', lang=lang), 'main'),
+        MenuItem(i18n.t('quit', lang=lang), 'quit'),
     ])
 
 
-def level_failed_menu() -> Menu:
+def level_failed_menu(lang: str | None = None) -> Menu:
     """The lose screen: "You are still dead" (the skip button is gone, decision 5)."""
-    return Menu('You are still dead', [
-        MenuItem('Play this again', 'replay'),
-        MenuItem('Select Level', 'levels'),
-        MenuItem('Main Menu', 'main'),
-        MenuItem('Quit', 'quit'),
+    return Menu(i18n.t('level_failed', lang=lang), [
+        MenuItem(i18n.t('play_again', lang=lang), 'replay'),
+        MenuItem(i18n.t('select_level', lang=lang), 'levels'),
+        MenuItem(i18n.t('main_menu', lang=lang), 'main'),
+        MenuItem(i18n.t('quit', lang=lang), 'quit'),
     ])

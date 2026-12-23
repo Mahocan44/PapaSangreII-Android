@@ -130,8 +130,9 @@ class Game:
         return pack.isfile(level_path(self.bundle, name))
 
     def title(self, name: str) -> str:
+        from .. import i18n                                      # noqa: PLC0415
         e = self.hub.get(name)
-        return e.title if e is not None else name
+        return i18n.level_title(name, e.title if e is not None else name)
 
     def load(self, name: str) -> Level:
         """Load a level and start it."""
@@ -369,9 +370,13 @@ class Game:
         return True
 
     def _set_pause_text(self, _n, params: Params) -> None:
+        from .. import i18n                                      # noqa: PLC0415
         e = self.hub.get(self.level_name)
         key = params.get('name')
-        self.pause_text = (e.texts.get(key, '') if e is not None else '') if key else ''
+        fallback = (e.texts.get(key, '') if e is not None else '') if key else ''
+        self.pause_text = (
+            i18n.level_pause_text(self.level_name, key, fallback) if key else ''
+        )
 
     # --------------------------------------------------------- tutorial
     def _line_ended(self, sound_name: str) -> None:
